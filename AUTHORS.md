@@ -18,3 +18,5 @@
 - 新版人工验证码接入的协议参考：TG-Twilight/c001apk 的公开响应及 Cookie 约定；组件由网易易盾官方提供，详见 [新装设备评论验证](docs/FRESH_INSTALL_COMMENTS.md)。
 
 原作者、维护者与其他贡献者分别保留各自贡献的权利。原代码中的 `Created by`、Copyright 和许可声明均保留，第三方代码的具体作者见文件头及 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本项目沿用 [AGPL-3.0](LICENSE)。
+
+HDR 原图方向与位图池修复移植自 [frisk1127/c001apk-Revived，343-26c7966a](https://github.com/frisk1127/c001apk-Revived/releases/tag/343-26c7966a)，包含 ImageOrientationCorrector、LruBitmapPool 对应逻辑及生成图像回归用例。保留原文件版权与许可证。

@@ -68,12 +68,19 @@ fun ProductConfigData.specSections(): List<ProductSpecSection> = dataRows.mapNot
     items.takeIf { it.isNotEmpty() }?.let { ProductSpecSection(title, it) }
 }
 
+private val storageUnit = Regex("[KMGT]B", RegexOption.IGNORE_CASE)
+
 private fun ProductConfigItemData.toSpecItem(group: String?): ProductSpecItem? {
     val name = title?.trim().orEmpty()
     val shown = showValue.displayValue() ?: return null
     if (name.isEmpty()) return null
 
-    val mainValue = if (shown == "-" || unit.isNullOrBlank()) shown else shown + unit
+    // A capacity such as 1TB may already carry a different unit from the default GB.
+    val mainValue = when {
+        shown == "-" || unit.isNullOrBlank() -> shown
+        storageUnit.matches(unit.trim()) && storageUnit.matches(shown.takeLast(2)) -> shown
+        else -> shown + unit
+    }
     val addition = additionValue.displayValue()?.takeIf { it != "-" && it != mainValue }
     return ProductSpecItem(
         name = name,

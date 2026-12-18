@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import okhttp3.MultipartBody
+import retrofit2.await as awaitCancellable
+import kotlinx.coroutines.CancellationException
 import retrofit2.Call
 import retrofit2.Callback
 import retrofit2.Response
@@ -102,7 +104,7 @@ class NetworkRepo @Inject constructor(
     }
 
     suspend fun getProductConfig(id: String) = fire {
-        val response = apiService.getProductConfig(id).await()
+        val response = apiService.getProductConfig(id).awaitCancellable()
         when {
             !response.dataRows.isNullOrEmpty() -> Result.success(
                 ProductConfigData(
@@ -367,6 +369,8 @@ class NetworkRepo @Inject constructor(
     private fun <T> fire(block: suspend () -> Result<T>) = flow {
         val result = try {
             block()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

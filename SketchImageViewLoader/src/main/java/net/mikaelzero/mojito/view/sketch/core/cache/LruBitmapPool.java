@@ -116,6 +116,11 @@ public class LruBitmapPool implements BitmapPool {
             return false;
         }
 
+        // Gainmap metadata belongs to the image and must not enter the decode buffer pool.
+        if (Build.VERSION.SDK_INT >= 34 && bitmap.hasGainmap()) {
+            return false;
+        }
+
         final int size = strategy.getSize(bitmap);
         strategy.put(bitmap);
         tracker.add(bitmap);
