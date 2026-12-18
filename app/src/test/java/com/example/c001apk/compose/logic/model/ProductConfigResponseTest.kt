@@ -1,10 +1,21 @@
 package com.example.c001apk.compose.logic.model
 
 import com.google.gson.Gson
+import com.google.gson.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ProductConfigResponseTest {
+    @Test
+    fun keepsExplicitStorageUnitsAndAddsMissingOnes() {
+        val rows = listOf("1TB", "512GB", "256", "1 TB", "-").map { capacity ->
+            val data = ProductConfigItemData("ROM容量", "GB", JsonPrimitive(capacity), null)
+            ProductConfigRow("itemData", null, null, data)
+        }
+        val items = ProductConfigData(null, mapOf("存储" to rows)).specSections().single().items
+        assertEquals(listOf("1TB", "512GB", "256GB", "1 TB", "-"), items.map { it.value })
+    }
+
     @Test
     fun preservesGroupsWhenFieldNamesRepeat() {
         val response = Gson().fromJson(

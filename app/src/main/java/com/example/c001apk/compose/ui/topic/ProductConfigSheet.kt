@@ -62,6 +62,7 @@ fun ProductConfigSheet(
     state: ProductConfigSheetState,
     topPadding: Dp,
     onDismiss: () -> Unit,
+    onRetry: () -> Unit,
     onRemoveComparison: (String) -> Unit,
 ) {
     if (state is ProductConfigSheetState.Hidden) return
@@ -96,7 +97,7 @@ fun ProductConfigSheet(
             ProductConfigSheetState.Hidden,
             is ProductConfigSheetState.Comparison -> Unit
             is ProductConfigSheetState.Loading -> LoadingContent(state.title)
-            is ProductConfigSheetState.Error -> ErrorContent(state.message, onDismiss)
+            is ProductConfigSheetState.Error -> ErrorContent(state.message, onDismiss, onRetry)
             is ProductConfigSheetState.Details -> DetailsContent(state.title, state.sections)
         }
     }
@@ -128,7 +129,7 @@ private fun LoadingContent(title: String) {
 }
 
 @Composable
-private fun ErrorContent(message: String, onDismiss: () -> Unit) {
+private fun ErrorContent(message: String, onDismiss: () -> Unit, onRetry: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -141,7 +142,10 @@ private fun ErrorContent(message: String, onDismiss: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
-        TextButton(onClick = onDismiss) { Text("关闭") }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onRetry) { Text("重试") }
+        }
     }
 }
 

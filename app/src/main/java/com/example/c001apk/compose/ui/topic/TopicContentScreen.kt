@@ -94,6 +94,7 @@ fun TopicContentScreen(
         state = viewModel.productConfigSheetState,
         topPadding = productSheetTopPadding,
         onDismiss = viewModel::dismissProductConfigSheet,
+        onRetry = viewModel::retryProductConfig,
         onRemoveComparison = viewModel::removeGlobalProductComparison,
     )
 

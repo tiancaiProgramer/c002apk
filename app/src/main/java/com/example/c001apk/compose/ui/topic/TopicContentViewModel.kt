@@ -20,6 +20,8 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -49,6 +51,10 @@ class TopicContentViewModel @AssistedInject constructor(
     var productConfigSheetState by mutableStateOf<ProductConfigSheetState>(ProductConfigSheetState.Hidden)
         private set
 
+    private val productConfigRequests = ProductConfigRequestRunner(viewModelScope) {
+        productConfigSheetState = it
+    }
+
     private val productConfigCache = mutableMapOf<String, ProductConfigData>()
 
     val productComparisonSelections = productComparisonRepo.selections
@@ -68,24 +74,17 @@ class TopicContentViewModel @AssistedInject constructor(
     }
 
     fun showProductConfig(config: HomeFeedResponse.ProductConfig) {
-        val id = config.id ?: return
-        productConfigSheetState = ProductConfigSheetState.Loading(config.title.orEmpty())
-        viewModelScope.launch {
-            loadProductConfig(id).fold(
-                onSuccess = { data ->
-                    productConfigSheetState = ProductConfigSheetState.Details(
-                        title = config.title.orEmpty().ifBlank { data.title.orEmpty() },
-                        sections = data.specSections(),
-                    )
-                },
-                onFailure = { error ->
-                    productConfigSheetState = ProductConfigSheetState.Error(
-                        error.message ?: "参数加载失败"
-                    )
-                },
+        val id = config.id?.takeIf { it.isNotBlank() } ?: return
+        productConfigRequests.load(config.title.orEmpty(), "参数加载失败") {
+            val data = loadProductConfig(id).getOrThrow()
+            ProductConfigSheetState.Details(
+                title = config.title.orEmpty().ifBlank { data.title.orEmpty() },
+                sections = data.specSections(),
             )
         }
     }
+
+    fun retryProductConfig() = productConfigRequests.retry()
 
     fun toggleGlobalProductComparison(
         config: HomeFeedResponse.ProductConfig,
@@ -162,50 +161,28 @@ class TopicContentViewModel @AssistedInject constructor(
         mode: ProductComparisonMode,
         selections: List<ProductComparisonSelection>,
     ) {
-        if (selections.isEmpty()) {
-            productConfigSheetState = ProductConfigSheetState.Comparison(title, mode, emptyList())
-            return
-        }
-        productConfigSheetState = ProductConfigSheetState.Loading("配置对比")
-        viewModelScope.launch {
-            val result = runCatching {
-                coroutineScope {
-                    selections.map { selection ->
-                        async {
-                            val configId = selection.config.id ?: error("配置 ID 为空")
-                            val data = loadProductConfig(configId).getOrThrow()
-                            ProductComparisonColumn(
-                                selection = selection,
-                                sections = data.specSections(),
-                            )
-                        }
-                    }.map { it.await() }
-                }
+        productConfigRequests.load("配置对比", "对比加载失败") {
+            val columns = coroutineScope {
+                selections.map { selection ->
+                    async {
+                        val configId = selection.config.id ?: error("配置 ID 为空")
+                        val data = loadProductConfig(configId).getOrThrow()
+                        ProductComparisonColumn(selection, data.specSections())
+                    }
+                }.map { it.await() }
             }
-            result.fold(
-                onSuccess = { columns ->
-                    productConfigSheetState = ProductConfigSheetState.Comparison(
-                        title = title,
-                        mode = mode,
-                        columns = columns,
-                    )
-                },
-                onFailure = { error ->
-                    productConfigSheetState = ProductConfigSheetState.Error(
-                        error.message ?: "对比加载失败"
-                    )
-                },
-            )
+            ProductConfigSheetState.Comparison(title, mode, columns)
         }
     }
 
     fun dismissProductConfigSheet() {
-        productConfigSheetState = ProductConfigSheetState.Hidden
+        productConfigRequests.dismiss()
     }
 
     private suspend fun loadProductConfig(id: String): Result<ProductConfigData> {
         productConfigCache[id]?.let { return Result.success(it) }
         return networkRepo.getProductConfig(id).first().onSuccess {
+            currentCoroutineContext().ensureActive()
             productConfigCache[id] = it
         }
     }
