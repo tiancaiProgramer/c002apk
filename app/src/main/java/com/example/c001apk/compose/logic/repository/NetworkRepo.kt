@@ -18,7 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import okhttp3.MultipartBody
-import retrofit2.await as awaitCancellable
+import retrofit2.awaitResponse
 import kotlinx.coroutines.CancellationException
 import retrofit2.Call
 import retrofit2.Callback
@@ -104,7 +104,7 @@ class NetworkRepo @Inject constructor(
     }
 
     suspend fun getProductConfig(id: String) = fire {
-        val response = apiService.getProductConfig(id).awaitCancellable()
+        val response = apiService.getProductConfig(id).awaitResponse().requireApiBody()
         when {
             !response.dataRows.isNullOrEmpty() -> Result.success(
                 ProductConfigData(
@@ -338,11 +338,7 @@ class NetworkRepo @Inject constructor(
         return suspendCoroutine { continuation ->
             enqueue(object : Callback<T> {
                 override fun onResponse(call: Call<T>, response: Response<T>) {
-                    val body = response.body()
-                    if (body != null) continuation.resume(body)
-                    else continuation.resumeWithException(
-                        RuntimeException("response body is null")
-                    )
+                    continuation.resumeWith(runCatching { response.requireApiBody() })
                 }
 
                 override fun onFailure(call: Call<T>, t: Throwable) {
@@ -468,4 +464,16 @@ class NetworkRepo @Inject constructor(
         return message.ifEmpty { "unknown error" }
     }
 
+}
+
+internal fun <T> Response<T>.requireApiBody(): T {
+    if (!isSuccessful) {
+        errorBody()?.close()
+        val message = when (code()) {
+            567 -> "站点暂时限制了访问，请稍后重试（HTTP 567）"
+            else -> "请求失败（HTTP ${code()}）"
+        }
+        throw java.io.IOException(message)
+    }
+    return body() ?: throw java.io.IOException("服务器未返回内容（HTTP ${code()}）")
 }

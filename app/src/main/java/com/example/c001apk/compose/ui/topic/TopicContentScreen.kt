@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.c001apk.compose.logic.model.HomeFeedResponse
+import com.example.c001apk.compose.logic.state.LoadingState
 import com.example.c001apk.compose.ui.component.CommonScreen
 import com.example.c001apk.compose.util.ReportType
 import com.example.c001apk.compose.util.makeToast
@@ -65,6 +66,11 @@ fun TopicContentScreen(
         }
     }
 
+    val versions = if (entityType == "product" && title == "参数") {
+        val cards = (viewModel.loadingState as? LoadingState.Success)?.response.orEmpty()
+        productVersions(productConfigRows, cards)
+    } else emptyList()
+
     CommonScreen(
         viewModel = viewModel,
         useTradeGrid = url.contains("ershou", ignoreCase = true),
@@ -77,14 +83,14 @@ fun TopicContentScreen(
         onCopyText = onCopyText,
         onReport = onReport,
         isScrollingUp = isScrollingUp,
-        productConfigRows = productConfigRows,
+        productConfigRows = versions,
         selectedProductConfigIds = selectedComparisonIds,
         onViewProductConfig = viewModel::showProductConfig,
         onToggleProductConfigComparison = {
             viewModel.toggleGlobalProductComparison(it, productTitle, productLogo)
         },
         onShowProductConfigComparison = {
-            viewModel.showCurrentProductConfigComparison(productConfigRows, productTitle, productLogo)
+            viewModel.showCurrentProductConfigComparison(versions, productTitle, productLogo)
         },
         onShowGlobalProductComparison = viewModel::showGlobalProductComparison,
         onToggleProductEntityComparison = { viewModel.toggleGlobalProductComparison(it) },
@@ -104,4 +110,14 @@ fun TopicContentScreen(
         context.makeToast(it)
     }
 
+}
+
+// The product layout and the parameters tab are fetched independently.
+internal fun productVersions(
+    layout: List<HomeFeedResponse.ProductConfig>,
+    cards: List<HomeFeedResponse.Data>,
+): List<HomeFeedResponse.ProductConfig> {
+    if (layout.any { !it.id.isNullOrBlank() }) return layout
+    return cards.firstOrNull { it.entityTemplate == "productConfigList" }
+        ?.configRows.orEmpty().ifEmpty { layout }
 }
