@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -69,10 +70,32 @@ fun LazyListScope.ItemCard(
     onToggleProductEntityComparison: ((HomeFeedResponse.Entities) -> Unit)? = null,
 ) {
 
+    val configCard: @Composable (String?) -> Unit = { title ->
+        ProductConfigListCard(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            title = title?.takeIf { it.isNotBlank() } ?: "版本配置",
+            configRows = productConfigRows,
+            selectedCompareIds = selectedProductConfigIds,
+            onViewConfig = { onViewProductConfig?.invoke(it) },
+            onToggleCompare = { onToggleProductConfigComparison?.invoke(it) },
+            onShowComparison = { onShowProductConfigComparison?.invoke() },
+            onShowGlobalComparison = { onShowGlobalProductComparison?.invoke() },
+        )
+    }
+    // Keep known versions usable even when the secondary tab request fails or omits its card.
+    val showVersions = productConfigRows.isNotEmpty() &&
+        (loadingState as? LoadingState.Success)?.response.orEmpty().none {
+            it.entityType == "card" && it.entityTemplate == "productConfigList"
+        }
+    if (showVersions) {
+        item(key = "productVersions") { configCard(null) }
+        if (loadingState == LoadingState.Empty || loadingState == LoadingState.Loading) return
+    }
+
     when (loadingState) {
         LoadingState.Loading, LoadingState.Empty, is LoadingState.Error -> {
             item(key = "loadingState") {
-                Box(modifier = Modifier.fillParentMaxSize()) {
+                Box(modifier = if (showVersions) Modifier else Modifier.fillParentMaxSize()) {
                     LoadingCard(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -151,16 +174,7 @@ fun LazyListScope.ItemCard(
                         )
 
                         "productConfigList" -> if (productConfigRows.isNotEmpty()) {
-                            ProductConfigListCard(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                data = item,
-                                configRows = productConfigRows,
-                                selectedCompareIds = selectedProductConfigIds,
-                                onViewConfig = { onViewProductConfig?.invoke(it) },
-                                onToggleCompare = { onToggleProductConfigComparison?.invoke(it) },
-                                onShowComparison = { onShowProductConfigComparison?.invoke() },
-                                onShowGlobalComparison = { onShowGlobalProductComparison?.invoke() },
-                            )
+                            configCard(item.title)
                         }
 
                         "listCard" -> ProductListCard(

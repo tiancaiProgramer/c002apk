@@ -37,7 +37,7 @@ import com.example.c001apk.compose.ui.theme.cardBg
 
 @Composable
 fun ProductConfigListCard(
-    data: HomeFeedResponse.Data,
+    title: String,
     configRows: List<HomeFeedResponse.ProductConfig>,
     selectedCompareIds: Set<String>,
     onViewConfig: (HomeFeedResponse.ProductConfig) -> Unit,
@@ -57,7 +57,7 @@ fun ProductConfigListCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = data.title.orEmpty(),
+                    text = title,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
