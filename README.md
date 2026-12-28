@@ -21,7 +21,7 @@
 
 ## 当前状态与使用
 
-最新正式版 [0.1.7](https://github.com/tiancaiProgramer/c002apk/releases/tag/v0.1.7)（versionCode 281）修复设备参数切换、存储单位重复和 HDR 图片旋转问题。参数详情与配置对比加载失败后可直接重试。沿用原包名与签名，可从 0.1.6 或 0.1.7-rc.2 保留数据升级。详见[发布说明](docs/RELEASE_0.1.7.md)。
+最新正式版 [0.1.8](https://github.com/tiancaiProgramer/c002apk/releases/tag/v0.1.8)（versionCode 284）修复 Y700 五代、Y700 无极等机型的参数详情与配置对比。参数列表加载失败时，已获取的版本仍可选择。沿用原包名与签名，可从 0.1.7 或 0.1.8-rc.2 保留数据升级。详见[发布说明](docs/RELEASE_0.1.8.md)。
 
 ### 图文混排编辑器
 
