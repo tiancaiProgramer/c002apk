@@ -158,7 +158,7 @@ fun FeedScreen(
     }
 
     LaunchedEffect(id) {
-        if (id != viewModel.id) {
+        if (id != viewModel.routeId) {
             viewReply = false
             setReplyType(0)
             viewModel.refresh(id, isViewReply)
@@ -275,11 +275,11 @@ fun FeedScreen(
                                                 dropdownMenuExpanded = false
                                                 when (index) {
                                                     0 -> context.copyText(
-                                                        getShareText(ShareType.FEED, id)
+                                                        getShareText(ShareType.FEED, viewModel.id)
                                                     )
 
                                                     1 -> context.shareText(
-                                                        getShareText(ShareType.FEED, id)
+                                                        getShareText(ShareType.FEED, viewModel.id)
                                                     )
                                                 }
                                             }
@@ -312,7 +312,7 @@ fun FeedScreen(
                                         text = { Text(stringResource(id = R.string.menu_report)) },
                                         onClick = {
                                             dropdownMenuExpanded = false
-                                            onReport(id, ReportType.FEED)
+                                            onReport(viewModel.id, ReportType.FEED)
                                         }
                                     )
                                 }
@@ -455,69 +455,38 @@ fun FeedScreen(
                         }
 
                         if (viewModel.listType == "lastupdate_desc") {
-                            if (!response.topReplyRows.isNullOrEmpty()) {
-                                response.topReplyRows?.getOrNull(0)?.let { reply ->
-                                    item(key = "topReplyRows") {
-                                        FeedReplyCard(
-                                            data = reply,
-                                            onViewUser = onViewUser,
-                                            onShowTotalReply = ::onShowTotalReply,
-                                            onOpenLink = onOpenLink,
-                                            onCopyText = onCopyText,
-                                            onReport = onReport,
-                                            onLike = viewModel::onLike,
-                                            onDelete = { id, deleteType, frid ->
-                                                viewModel.frid = frid
-                                                viewModel.onDelete(id, deleteType)
-                                            },
-                                            onBlockUser = { uid, frid ->
-                                                viewModel.frid = frid
-                                                viewModel.onBlockUser(uid)
-                                            },
-                                            onReply = { rid, uid, username, frid ->
-                                                viewModel.replyId = rid
-                                                viewModel.replyUid = uid
-                                                viewModel.replyName = username
-                                                viewModel.frid = frid
-                                                viewModel.replyType = "reply"
-                                                launchReply()
-                                            },
-                                        )
-                                        HorizontalDivider()
-                                    }
-                                }
-                            }
-
-                            if (!response.replyMeRows.isNullOrEmpty()) {
-                                response.replyMeRows?.getOrNull(0)?.let { reply ->
-                                    item(key = "replyMeRows") {
-                                        FeedReplyCard(
-                                            data = reply,
-                                            onViewUser = onViewUser,
-                                            onShowTotalReply = ::onShowTotalReply,
-                                            onOpenLink = onOpenLink,
-                                            onCopyText = onCopyText,
-                                            onReport = onReport,
-                                            onLike = viewModel::onLike,
-                                            onDelete = { id, deleteType, frid ->
-                                                viewModel.frid = frid
-                                                viewModel.onDelete(id, deleteType)
-                                            },
-                                            onBlockUser = { uid, frid ->
-                                                viewModel.frid = frid
-                                                viewModel.onBlockUser(uid)
-                                            },
-                                            onReply = { rid, uid, username, frid ->
-                                                viewModel.replyId = rid
-                                                viewModel.replyUid = uid
-                                                viewModel.replyName = username
-                                                viewModel.frid = frid
-                                                viewModel.replyType = "reply"
-                                                launchReply()
-                                            },
-                                        )
-                                        HorizontalDivider()
-                                    }
+                            val featured = listOfNotNull(
+                                response.topReplyRows?.firstOrNull(),
+                                response.replyMeRows?.firstOrNull(),
+                            ).distinctBy { it.id }.sortedByDescending { it.id == viewModel.linkedReplyId }
+                            featured.forEach { reply ->
+                                item(key = "featured-${reply.id}") {
+                                    FeedReplyCard(
+                                        data = reply,
+                                        onViewUser = onViewUser,
+                                        onShowTotalReply = ::onShowTotalReply,
+                                        onOpenLink = onOpenLink,
+                                        onCopyText = onCopyText,
+                                        onReport = onReport,
+                                        onLike = viewModel::onLike,
+                                        onDelete = { id, deleteType, frid ->
+                                            viewModel.frid = frid
+                                            viewModel.onDelete(id, deleteType)
+                                        },
+                                        onBlockUser = { uid, frid ->
+                                            viewModel.frid = frid
+                                            viewModel.onBlockUser(uid)
+                                        },
+                                        onReply = { rid, uid, username, frid ->
+                                            viewModel.replyId = rid
+                                            viewModel.replyUid = uid
+                                            viewModel.replyName = username
+                                            viewModel.frid = frid
+                                            viewModel.replyType = "reply"
+                                            launchReply()
+                                        },
+                                    )
+                                    HorizontalDivider()
                                 }
                             }
                         }

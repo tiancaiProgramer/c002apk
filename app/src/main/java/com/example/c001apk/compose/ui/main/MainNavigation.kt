@@ -63,6 +63,7 @@ import com.example.c001apk.compose.ui.coolpic.CoolPicScreen
 import com.example.c001apk.compose.ui.dyh.DyhScreen
 import com.example.c001apk.compose.ui.event.EventScreen
 import com.example.c001apk.compose.ui.feed.FeedScreen
+import com.example.c001apk.compose.ui.feed.FeedTarget
 import com.example.c001apk.compose.ui.ffflist.FFFListScreen
 import com.example.c001apk.compose.ui.ffflist.FFFListType
 import com.example.c001apk.compose.ui.history.HistoryScreen
@@ -752,13 +753,14 @@ fun NavHostController.onOpenLink(
         return
     val path = with(url.decode) {
         if (needConvert) {
-            if (this.startsWith(PREFIX_COOLMARKET))
-                this.replaceFirst(PREFIX_COOLMARKET, "/")
-            else {
-                val uri = Uri.parse(this)
-                if (uri.host?.contains(CHANNEL) == true)
-                    uri.path ?: url
-                else url
+            val uri = Uri.parse(url)
+            val feedPath = uri.path.orEmpty()
+            when {
+                uri.host?.contains(CHANNEL) == true && feedPath.startsWith(PREFIX_FEED) ->
+                    feedPath + (uri.encodedQuery?.let { "?$it" } ?: "")
+                this.startsWith(PREFIX_COOLMARKET) -> this.replaceFirst(PREFIX_COOLMARKET, "/")
+                uri.host?.contains(CHANNEL) == true -> uri.path ?: url
+                else -> url
             }
         } else this
     }
@@ -768,11 +770,11 @@ fun NavHostController.onOpenLink(
         }
 
         path.startsWith(PREFIX_FEED) -> {
-            val id = path.replaceFirst(PREFIX_FEED, EMPTY_STRING).replace("?", "&")
+            val target = FeedTarget.parse(path.removePrefix(PREFIX_FEED)) ?: return
             if (onViewFeed == null) {
-                navigateToFeed(id, id.contains("rid"))
+                navigateToFeed(target.route, target.replyId != null)
             } else {
-                onViewFeed(id, id.contains("rid"))
+                onViewFeed(target.route, target.replyId != null)
             }
         }
 

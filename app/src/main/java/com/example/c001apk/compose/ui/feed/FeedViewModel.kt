@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
  */
 @HiltViewModel(assistedFactory = FeedViewModel.ViewModelFactory::class)
 class FeedViewModel @AssistedInject constructor(
-    @Assisted var id: String,
+    @Assisted route: String,
     @Assisted var isViewReply: Boolean,
     networkRepo: NetworkRepo,
     blackListRepo: BlackListRepo,
@@ -45,6 +45,12 @@ class FeedViewModel @AssistedInject constructor(
     interface ViewModelFactory {
         fun create(id: String, isViewReply: Boolean): FeedViewModel
     }
+
+    var routeId = route
+        private set
+    private var target = FeedTarget.parse(route)
+    val linkedReplyId: String? get() = target?.replyId
+    val id: String get() = target?.feedId.orEmpty()
 
     var feedState by mutableStateOf<LoadingState<HomeFeedResponse.Data>>(LoadingState.Loading)
         private set
@@ -60,6 +66,10 @@ class FeedViewModel @AssistedInject constructor(
 
     private var topId: String? = null
     private var meId: String? = null
+    private var recentIds: String? = null
+    private val recentCache = java.util.concurrent.ConcurrentHashMap<String, HomeFeedResponse.Data>()
+    private var hotFirst: String? = null
+    private var hotLast: String? = null
 
     var articleList: List<FeedArticleContentBean>? = null
 
@@ -93,11 +103,20 @@ class FeedViewModel @AssistedInject constructor(
 
     private fun fetchFeedData() {
         viewModelScope.launch(Dispatchers.IO) {
-            networkRepo.getFeedContent("/v6/feed/detail?id=$id")
+            val requested = target
+            if (requested == null) {
+                feedState = LoadingState.Error("无效的动态链接")
+                isRefreshing = false
+                return@launch
+            }
+            networkRepo.getFeedContent("/v6/feed/detail?id=${requested.route}")
                 .collect { state ->
+                    if (requested != target) return@collect
                     if (state is LoadingState.Success) {
                         val response = state.response
 
+                        recentCache.clear()
+                        recentIds = response.recentReplyIds
                         feedUid = response.uid.orEmpty()
                         feedUsername = response.username.orEmpty()
                         replyCount = response.replynum.orEmpty()
@@ -184,7 +203,8 @@ class FeedViewModel @AssistedInject constructor(
     }
 
     override suspend fun customFetchData() = flow {
-        val feedId = id
+        val requested = target ?: return@flow
+        val feedId = requested.feedId
         val requestPage = page
         val order = listType
         val author = fromFeedAuthor
@@ -200,16 +220,45 @@ class FeedViewModel @AssistedInject constructor(
                 ).first()
             },
             hot = {
-                networkRepo.getHotReplies(feedId, requestPage, firstItem, lastItem, discussMode).first()
+                val hot = networkRepo.getHotReplies(
+                    feedId, requestPage, hotFirst.takeIf { requestPage > 1 },
+                    hotLast.takeIf { requestPage > 1 }, discussMode
+                ).first()
+                if (hot is LoadingState.Success && requested == target &&
+                    order == listType && author == fromFeedAuthor) {
+                    // Adding recent rows must not alter the server's popular-list cursors.
+                    hotFirst = hot.response.firstOrNull()?.id
+                    hotLast = hot.response.lastOrNull()?.id
+                }
+                if (requestPage == 1 && (order == "dateline_desc" || author == 1) &&
+                    (hot is LoadingState.Success || hot == LoadingState.Empty) && requested == target) {
+                    val popular = (hot as? LoadingState.Success)?.response.orEmpty()
+                    val visible = popular.mapTo(mutableSetOf(topId, meId)) { it.id }
+                    val recent = recentReplies(feedId, recentIds, visible) { rid ->
+                        if (requested != target) LoadingState.Empty
+                        else recentCache[rid]?.let { LoadingState.Success(it.copy()) }
+                            ?: kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                                networkRepo.getReplyDetail(rid).first()
+                            } ?: LoadingState.Empty
+                    }
+                    if (requested == target) {
+                        // Cache only raw, validated rows. The renderer decorates its copies.
+                        recent.forEach { row -> row.id?.let { recentCache[it] = row.copy() } }
+                    }
+                    if (recent.isEmpty()) hot else LoadingState.Success(popular + recent)
+                } else hot
             },
             setUsingHot = {
-                if (feedId == id && order == listType && author == fromFeedAuthor) usingHotReplies = it
+                if (requested == target && order == listType && author == fromFeedAuthor) usingHotReplies = it
             },
         )
-        if (feedId == id && order == listType && author == fromFeedAuthor) emit(result)
+        if (requested == target && order == listType && author == fromFeedAuthor) emit(result)
     }
 
+    private var isSwitchingOrder = false
+
     fun changeReplyOrder(order: String, authorOnly: Boolean) {
+        isSwitchingOrder = true
         listType = order
         fromFeedAuthor = if (authorOnly) 1 else 0
         usingHotReplies = false
@@ -240,6 +289,8 @@ class FeedViewModel @AssistedInject constructor(
     override fun refresh() {
         if (!isRefreshing && !isLoadMore) {
             if (feedState is LoadingState.Success) {
+                if (!isSwitchingOrder) recentCache.clear()
+                isSwitchingOrder = false
                 resetParams()
                 isRefreshing = true
                 fetchData()
@@ -754,7 +805,11 @@ class FeedViewModel @AssistedInject constructor(
         usingHotReplies = false
         topId = null
         meId = null
-        this.id = id
+        recentIds = null
+        isSwitchingOrder = false
+        recentCache.clear()
+        routeId = id
+        target = FeedTarget.parse(id)
         this.isViewReply = isViewReply
         resetParams()
         isRefreshing = false
@@ -768,6 +823,8 @@ class FeedViewModel @AssistedInject constructor(
         page = 1
         isEnd = false
         isLoadMore = false
+        hotFirst = null
+        hotLast = null
         firstItem = null
         lastItem = null
     }

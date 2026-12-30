@@ -44,6 +44,9 @@ interface ApiService {
         @Url url: String,
     ): Call<FeedContentResponse>
 
+    @GET("/v6/feed/replyDetail")
+    fun getReplyDetail(@Query("id") id: String): Call<FeedContentResponse>
+
     @GET("/v6/feed/hotReplyList")
     fun getHotReplies(
         @Query("id") id: String,

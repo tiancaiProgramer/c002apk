@@ -45,3 +45,23 @@ internal fun filterLoadedReplies(
         .filter { authorUid == null || (authorUid.isNotBlank() && it.uid == authorUid) }
         .sortedByDescending { it.dateline }
 }
+
+/** Only use the short, explicit list supplied by this feed. Never enumerate reply IDs. */
+internal suspend fun recentReplies(
+    feedId: String,
+    ids: String?,
+    alreadyVisible: Set<String?>,
+    read: suspend (String) -> LoadingState<HomeFeedResponse.Data>,
+): List<HomeFeedResponse.Data> {
+    val missing = ids.orEmpty().split(',').map { it.trim() }.filter { it.isPublicId() }
+        .distinct().takeLast(5).asReversed().filterNot { it in alreadyVisible }
+    val rows = mutableListOf<HomeFeedResponse.Data>()
+    for (id in missing) {
+        val state = read(id)
+        if (state !is LoadingState.Success) break
+        val row = state.response
+        if (row.entityType == "feed_reply" && row.id == id && row.fid == feedId &&
+            row.rid == 0L && row.entityId != null) rows.add(row)
+    }
+    return rows
+}
