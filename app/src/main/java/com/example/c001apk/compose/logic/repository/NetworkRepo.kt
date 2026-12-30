@@ -58,8 +58,11 @@ class NetworkRepo @Inject constructor(
         apiService.getFeedContent(url).await()
     }
 
-    fun getHotReplies(id: String, page: Int, discussMode: Int) = flowList {
-        apiService.getHotReplies(id, page, discussMode).awaitResponse().requireApiBody()
+    fun getHotReplies(
+        id: String, page: Int, firstItem: String?, lastItem: String?, discussMode: Int
+    ) = flowList {
+        apiService.getHotReplies(id, page, firstItem, lastItem, discussMode)
+            .awaitResponse().requireApiBody()
     }
 
     suspend fun getFeedContentReply(

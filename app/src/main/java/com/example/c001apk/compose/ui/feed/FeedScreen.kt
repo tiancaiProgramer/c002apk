@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -65,6 +67,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.c001apk.compose.R
 import com.example.c001apk.compose.constant.Constants.EMPTY_STRING
 import com.example.c001apk.compose.logic.model.HomeFeedResponse
+import com.example.c001apk.compose.logic.state.FooterState
 import com.example.c001apk.compose.logic.state.LoadingState
 import com.example.c001apk.compose.ui.base.LikeType
 import com.example.c001apk.compose.ui.component.ArticleItem
@@ -529,10 +532,26 @@ fun FeedScreen(
 
                 if (viewModel.feedState is LoadingState.Success) {
 
+                    val replies = viewModel.visibleReplyState
+                    val localFilter = viewModel.filteringLoadedReplies
+                    if (localFilter && replies is LoadingState.Success) {
+                        item(key = "partialReplyHint") {
+                            Text(
+                                text = when {
+                                    replies.response.isEmpty() -> "已加载的回复中暂未找到楼主，刷新可重试完整列表"
+                                    viewModel.fromFeedAuthor == 1 -> "仅从已加载的回复中筛选楼主，刷新可重试完整列表"
+                                    else -> "仅按已加载回复的发布时间排序，刷新可重试完整列表"
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     ItemCard(
-                        loadingState = viewModel.loadingState,
+                        loadingState = replies,
                         loadMore = viewModel::loadMore,
-                        isEnd = viewModel.isEnd,
+                        isEnd = viewModel.isEnd || localFilter,
                         onViewUser = onViewUser,
                         onViewFeed = onViewFeed,
                         onOpenLink = onOpenLink,
@@ -559,6 +578,16 @@ fun FeedScreen(
                         },
                     )
 
+                    // Local sorting can insert new items above the viewport. Load explicitly
+                    // even if the current page has zero matching authors.
+                    if (localFilter && replies is LoadingState.Success &&
+                        viewModel.footerState == FooterState.Success && !viewModel.isEnd) {
+                        item(key = "loadMoreHotReplies") {
+                            TextButton(onClick = viewModel::loadMore, modifier = Modifier.fillMaxWidth()) {
+                                Text("加载更多热门回复")
+                            }
+                        }
+                    }
                     FooterCard(
                         footerState = viewModel.footerState,
                         loadMore = viewModel::loadMore,

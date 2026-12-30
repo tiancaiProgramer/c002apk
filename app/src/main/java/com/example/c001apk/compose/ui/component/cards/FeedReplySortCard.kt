@@ -45,7 +45,11 @@ fun FeedReplySortCard(
         ) {
 
             Text(
-                text = if (hotOnly) "仅显示热门回复" else "共 $replyCount 回复",
+                text = when {
+                    !hotOnly -> "共 $replyCount 回复"
+                    selected == 1 || selected == 3 -> "仅限已加载"
+                    else -> "仅显示热门回复"
+                },
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 16.dp)

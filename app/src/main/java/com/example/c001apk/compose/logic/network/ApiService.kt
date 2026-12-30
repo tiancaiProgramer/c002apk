@@ -48,6 +48,8 @@ interface ApiService {
     fun getHotReplies(
         @Query("id") id: String,
         @Query("page") page: Int,
+        @Query("firstItem") firstItem: String?,
+        @Query("lastItem") lastItem: String?,
         @Query("discussMode") discussMode: Int,
     ): Call<HomeFeedResponse>
 

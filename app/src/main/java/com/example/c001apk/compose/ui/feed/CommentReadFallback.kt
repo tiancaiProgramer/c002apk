@@ -1,5 +1,6 @@
 package com.example.c001apk.compose.ui.feed
 
+import com.example.c001apk.compose.logic.model.HomeFeedResponse
 import com.example.c001apk.compose.logic.state.LoadingState
 
 /** Keep a fallback page sequence separate from the normal list and its cursors. */
@@ -12,7 +13,8 @@ internal suspend fun <T> readCommentPage(
     hot: suspend () -> LoadingState<List<T>>,
     setUsingHot: (Boolean) -> Unit,
 ): LoadingState<List<T>> {
-    val supportsHot = !authorOnly && listType in setOf("lastupdate_desc", "popular")
+    val supportsHot = if (authorOnly) listType.isEmpty()
+                      else listType in setOf("lastupdate_desc", "popular", "dateline_desc")
     if (page > 1 && usingHot && supportsHot) return hot()
 
     val result = regular()
@@ -28,4 +30,18 @@ internal suspend fun <T> readCommentPage(
     return if (fallback == LoadingState.Empty) {
         LoadingState.Error("完整评论暂不可用，暂无热门回复。点击重试", 1030)
     } else fallback
+}
+
+/** A view over available replies only. Keep raw server order intact for pagination. */
+internal fun filterLoadedReplies(
+    replies: List<HomeFeedResponse.Data>,
+    pinned: HomeFeedResponse.Data?,
+    mine: HomeFeedResponse.Data?,
+    authorUid: String?,
+): List<HomeFeedResponse.Data> {
+    return (listOfNotNull(pinned, mine) + replies)
+        .filter { !it.id.isNullOrBlank() && it.entityType == "feed_reply" }
+        .distinctBy { it.id }
+        .filter { authorUid == null || (authorUid.isNotBlank() && it.uid == authorUid) }
+        .sortedByDescending { it.dateline }
 }

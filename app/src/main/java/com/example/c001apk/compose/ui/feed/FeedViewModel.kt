@@ -1,5 +1,6 @@
 package com.example.c001apk.compose.ui.feed
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -168,6 +169,20 @@ class FeedViewModel @AssistedInject constructor(
     var usingHotReplies by mutableStateOf(false)
         private set
 
+    val filteringLoadedReplies: Boolean
+        get() = usingHotReplies && (fromFeedAuthor == 1 || listType == "dateline_desc")
+
+    val visibleReplyState by derivedStateOf {
+        val state = loadingState
+        if (filteringLoadedReplies && state is LoadingState.Success) {
+            val feed = (feedState as? LoadingState.Success)?.response
+            LoadingState.Success(filterLoadedReplies(
+                state.response, feed?.topReplyRows?.firstOrNull(), feed?.replyMeRows?.firstOrNull(),
+                if (fromFeedAuthor == 1) feed?.uid.orEmpty() else null,
+            ))
+        } else state
+    }
+
     override suspend fun customFetchData() = flow {
         val feedId = id
         val requestPage = page
@@ -184,7 +199,9 @@ class FeedViewModel @AssistedInject constructor(
                     feedType, blockStatus, author
                 ).first()
             },
-            hot = { networkRepo.getHotReplies(feedId, requestPage, discussMode).first() },
+            hot = {
+                networkRepo.getHotReplies(feedId, requestPage, firstItem, lastItem, discussMode).first()
+            },
             setUsingHot = {
                 if (feedId == id && order == listType && author == fromFeedAuthor) usingHotReplies = it
             },
@@ -735,6 +752,8 @@ class FeedViewModel @AssistedInject constructor(
 
     fun refresh(id: String, isViewReply: Boolean) {
         usingHotReplies = false
+        topId = null
+        meId = null
         this.id = id
         this.isViewReply = isViewReply
         resetParams()
