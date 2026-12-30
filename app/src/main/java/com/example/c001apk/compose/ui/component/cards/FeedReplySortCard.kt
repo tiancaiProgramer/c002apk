@@ -28,6 +28,7 @@ fun FeedReplySortCard(
     modifier: Modifier = Modifier,
     replyCount: String,
     selected: Int = 0,
+    hotOnly: Boolean = false,
     updateSortReply: (Int) -> Unit,
 ) {
 
@@ -44,7 +45,7 @@ fun FeedReplySortCard(
         ) {
 
             Text(
-                text = "共 $replyCount 回复",
+                text = if (hotOnly) "仅显示热门回复" else "共 $replyCount 回复",
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 16.dp)

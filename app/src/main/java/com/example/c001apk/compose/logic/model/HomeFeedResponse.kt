@@ -202,6 +202,9 @@ data class HomeFeedResponse(
         var isFollow: Int?,
         @SerializedName("ershou_info")
         val secondHandInfo: SecondHandInfo? = null,
+        // The compact inline renderer prefixes the message with author links.
+        @Transient @kotlinx.parcelize.IgnoredOnParcel
+        val originalReplyMessage: String? = null,
     ) : Parcelable
 
     @Parcelize

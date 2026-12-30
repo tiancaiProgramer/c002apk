@@ -7,5 +7,5 @@ sealed class LoadingState<out T> : State() {
     data object Loading : LoadingState<Nothing>()
     data object Empty : LoadingState<Nothing>()
     data class Success<out T>(val response: T) : LoadingState<T>()
-    data class Error(val errMsg: String) : LoadingState<Nothing>()
+    data class Error(val errMsg: String, val status: Int? = null) : LoadingState<Nothing>()
 }

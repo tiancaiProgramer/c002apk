@@ -24,6 +24,8 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 /**
@@ -122,13 +124,7 @@ class FeedViewModel @AssistedInject constructor(
                                 reply.username = "${reply.username}$unameTag [置顶]"
                                 if (!reply.replyRows.isNullOrEmpty()) {
                                     reply.replyRows = reply.replyRows?.map {
-                                        it.copy(
-                                            message = generateMess(
-                                                it,
-                                                feedUid,
-                                                reply.uid
-                                            )
-                                        )
+                                        inlineReply(it, reply.uid)
                                     }
                                 }
                             }
@@ -138,13 +134,7 @@ class FeedViewModel @AssistedInject constructor(
                                 meId = reply.id
                                 if (!reply.replyRows.isNullOrEmpty()) {
                                     reply.replyRows = reply.replyRows?.map {
-                                        it.copy(
-                                            message = generateMess(
-                                                it,
-                                                feedUid,
-                                                reply.uid
-                                            )
-                                        )
+                                        inlineReply(it, reply.uid)
                                     }
                                 }
                             }
@@ -175,11 +165,40 @@ class FeedViewModel @AssistedInject constructor(
     lateinit var feedUsername: String
     var feedTypeName by mutableStateOf(EMPTY_STRING)
 
-    override suspend fun customFetchData() =
-        networkRepo.getFeedContentReply(
-            id, listType, page, firstItem, lastItem, discussMode,
-            feedType, blockStatus, fromFeedAuthor
+    var usingHotReplies by mutableStateOf(false)
+        private set
+
+    override suspend fun customFetchData() = flow {
+        val feedId = id
+        val requestPage = page
+        val order = listType
+        val author = fromFeedAuthor
+        val result = readCommentPage(
+            page = requestPage,
+            listType = order,
+            authorOnly = author != 0,
+            usingHot = usingHotReplies,
+            regular = {
+                networkRepo.getFeedContentReply(
+                    feedId, order, requestPage, firstItem, lastItem, discussMode,
+                    feedType, blockStatus, author
+                ).first()
+            },
+            hot = { networkRepo.getHotReplies(feedId, requestPage, discussMode).first() },
+            setUsingHot = {
+                if (feedId == id && order == listType && author == fromFeedAuthor) usingHotReplies = it
+            },
         )
+        if (feedId == id && order == listType && author == fromFeedAuthor) emit(result)
+    }
+
+    fun changeReplyOrder(order: String, authorOnly: Boolean) {
+        listType = order
+        fromFeedAuthor = if (authorOnly) 1 else 0
+        usingHotReplies = false
+        loadingState = LoadingState.Loading
+        footerState = FooterState.Success
+    }
 
     override fun handleResponse(response: List<HomeFeedResponse.Data>): List<HomeFeedResponse.Data> {
         response.forEach { item ->
@@ -187,13 +206,7 @@ class FeedViewModel @AssistedInject constructor(
                 "${item.username}${if (item.uid == feedUid) " [楼主]" else EMPTY_STRING}"
             if (!item.replyRows.isNullOrEmpty()) {
                 item.replyRows = item.replyRows?.map {
-                    it.copy(
-                        message = generateMess(
-                            it,
-                            feedUid,
-                            item.uid
-                        )
-                    )
+                    inlineReply(it, item.uid)
                 }
             }
         }
@@ -227,6 +240,11 @@ class FeedViewModel @AssistedInject constructor(
             }
         }
     }
+
+    private fun inlineReply(reply: HomeFeedResponse.Data, parentUid: String?) = reply.copy(
+        originalReplyMessage = reply.message.orEmpty(),
+        message = generateMess(reply, feedUid, parentUid),
+    )
 
     private fun generateMess(
         reply: HomeFeedResponse.Data,
@@ -287,7 +305,7 @@ class FeedViewModel @AssistedInject constructor(
                     (feedState as LoadingState.Success).response.replyMeRows?.getOrNull(0)
 
                 else ->
-                    (loadingState as LoadingState.Success).response.find {
+                    (loadingState as? LoadingState.Success)?.response?.find {
                         it.id == (frid ?: replyId)
                     }
             }
@@ -297,9 +315,11 @@ class FeedViewModel @AssistedInject constructor(
     }
 
     fun fetchTotalReply() {
+        val requestedId = replyId
         viewModelScope.launch(Dispatchers.IO) {
-            networkRepo.getReply2Reply(replyId, replyPage, replyLastItem)
+            networkRepo.getReply2Reply(requestedId, replyPage, replyLastItem)
                 .collect { state ->
+                    if (requestedId != replyId) return@collect
                     when (state) {
                         LoadingState.Empty -> {
                             if (replyLoadingState is LoadingState.Success && !isRefreshing)
@@ -314,10 +334,26 @@ class FeedViewModel @AssistedInject constructor(
                         }
 
                         is LoadingState.Error -> {
-                            if (replyLoadingState is LoadingState.Success)
+                            if (replyLoadingState is LoadingState.Success) {
                                 replyFooterState = FooterState.Error(state.errMsg)
-                            else
+                            } else if (state.status == 1030 && replyPage == 1) {
+                                val parent = getReplyTop()
+                                val preview = parent?.replyRows.orEmpty()
+                                if (parent != null && preview.isNotEmpty()) {
+                                    val replies = preview.map {
+                                        it.copy(
+                                            username = generateName(it, replyUid),
+                                            message = it.originalReplyMessage ?: it.message,
+                                        )
+                                    }
+                                    replyLoadingState = LoadingState.Success(listOf(parent) + replies)
+                                    replyFooterState = FooterState.Error("仅显示已加载的回复，点击重试完整列表")
+                                } else {
+                                    replyLoadingState = state
+                                }
+                            } else {
                                 replyLoadingState = state
+                            }
                             isEndReply = true
                         }
 
@@ -345,7 +381,7 @@ class FeedViewModel @AssistedInject constructor(
                             }
                             replyLastItem = response.lastOrNull()?.id
                             replyLoadingState =
-                                if (isLoadMoreReply)
+                                if (isLoadMoreReply && replyPage > 2)
                                     LoadingState.Success(
                                         (((replyLoadingState as? LoadingState.Success)?.response
                                             ?: emptyList()) + response).distinctBy { it.entityId }
@@ -605,7 +641,7 @@ class FeedViewModel @AssistedInject constructor(
                 }
                 replyLoadingState = LoadingState.Success(response)
             } else {
-                val reply = data.copy(message = generateMess(data, feedUid, replyUid))
+                val reply = inlineReply(data, replyUid)
                 if ((frid ?: replyId) in listOf(topId, meId)) {
                     var feedResponse = (feedState as LoadingState.Success).response
                     if ((frid ?: replyId) == topId)
@@ -698,6 +734,7 @@ class FeedViewModel @AssistedInject constructor(
     }
 
     fun refresh(id: String, isViewReply: Boolean) {
+        usingHotReplies = false
         this.id = id
         this.isViewReply = isViewReply
         resetParams()

@@ -138,20 +138,20 @@ fun FeedScreen(
         openBottomSheet = true
         viewModel.replyId = id
         viewModel.replyUid = uid
-        viewModel.frid = frid
         viewModel.resetReplyState()
+        viewModel.frid = frid
         viewModel.fetchTotalReply()
     }
 
     fun setReplyType(index: Int) {
         selected = index
-        viewModel.listType = when (index) {
+        val order = when (index) {
             0 -> "lastupdate_desc"
             1 -> "dateline_desc"
             2 -> "popular"
             else -> EMPTY_STRING
         }
-        viewModel.fromFeedAuthor = if (index == 3) 1 else 0
+        viewModel.changeReplyOrder(order, index == 3)
     }
 
     LaunchedEffect(id) {
@@ -439,7 +439,9 @@ fun FeedScreen(
                             FeedReplySortCard(
                                 replyCount = viewModel.replyCount,
                                 selected = selected,
+                                hotOnly = viewModel.usingHotReplies,
                                 updateSortReply = { index ->
+                                    if (viewModel.isRefreshing || viewModel.isLoadMore) return@FeedReplySortCard
                                     setReplyType(index)
                                     if (shouldShowSortCard)
                                         viewModel.isViewReply = true
@@ -570,7 +572,9 @@ fun FeedScreen(
                 FeedReplySortCard(
                     replyCount = viewModel.replyCount,
                     selected = selected,
+                    hotOnly = viewModel.usingHotReplies,
                     updateSortReply = { index ->
+                        if (viewModel.isRefreshing || viewModel.isLoadMore) return@FeedReplySortCard
                         setReplyType(index)
                         viewModel.isViewReply = true
                         viewModel.refresh()
@@ -638,8 +642,8 @@ fun FeedScreen(
                     onShowTotalReply = { id, uid, frid ->
                         viewModel.replyId = id
                         viewModel.replyUid = uid
-                        viewModel.frid = frid
                         viewModel.resetReplyState()
+                        viewModel.frid = frid
                         viewModel.fetchTotalReply()
                     },
                     onReply = { rid, uid, username, _ ->

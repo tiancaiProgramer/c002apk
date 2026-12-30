@@ -58,6 +58,10 @@ class NetworkRepo @Inject constructor(
         apiService.getFeedContent(url).await()
     }
 
+    fun getHotReplies(id: String, page: Int, discussMode: Int) = flowList {
+        apiService.getHotReplies(id, page, discussMode).awaitResponse().requireApiBody()
+    }
+
     suspend fun getFeedContentReply(
         id: String,
         listType: String,
@@ -385,6 +389,8 @@ class NetworkRepo @Inject constructor(
             }
             if (response.messageStatus == "err_request_captcha_v2") {
                 LoadingState.Error("当前访问需要人机验证，验证未完成或未通过，请点击重试")
+            } else if (verifyCaptcha && response.status == 1030 && response.data.isNullOrEmpty()) {
+                LoadingState.Error("评论列表暂不可用（1030），点击重试", status = response.status)
             } else if (!response.message.isNullOrEmpty()) {
                 LoadingState.Error(mapServerMessage(response.message))
             } else if (!response.data.isNullOrEmpty()) {
