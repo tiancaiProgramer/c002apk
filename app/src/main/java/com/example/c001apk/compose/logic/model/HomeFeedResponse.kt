@@ -54,6 +54,8 @@ data class HomeFeedResponse(
         val feedUid: String?,
         val fuid: String?,
         val rid: Long?,
+        @SerializedName("rrid")
+        val rootReplyId: Long? = null,
         val forwardSourceType: String?,
         val forwardSourceFeed: ForwardSourceFeed?,
         @SerializedName("comment_num")

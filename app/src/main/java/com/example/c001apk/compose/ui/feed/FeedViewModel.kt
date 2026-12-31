@@ -24,6 +24,8 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -68,14 +70,14 @@ class FeedViewModel @AssistedInject constructor(
     private var meId: String? = null
     private var recentIds: String? = null
     private val recentCache = java.util.concurrent.ConcurrentHashMap<String, HomeFeedResponse.Data>()
+    private var hotFinished = false
     private var hotFirst: String? = null
     private var hotLast: String? = null
 
     var articleList: List<FeedArticleContentBean>? = null
 
-    init {
-        fetchFeedData()
-    }
+    private var feedJob: Job? = null
+    private var anchorJob: Job? = null
 
     var replyCount by mutableStateOf("0")
     var isFav by mutableStateOf(false)
@@ -102,7 +104,8 @@ class FeedViewModel @AssistedInject constructor(
     }
 
     private fun fetchFeedData() {
-        viewModelScope.launch(Dispatchers.IO) {
+        feedJob?.cancel()
+        feedJob = viewModelScope.launch {
             val requested = target
             if (requested == null) {
                 feedState = LoadingState.Error("无效的动态链接")
@@ -123,7 +126,9 @@ class FeedViewModel @AssistedInject constructor(
                         feedTypeName = response.feedTypeName.orEmpty()
                         feedType = response.feedType.orEmpty()
 
-                        articleList = ArticleContentParser.parse(response.messageRawOutput)
+                        articleList = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                            ArticleContentParser.parse(response.messageRawOutput)
+                        }
                         itemSize = 2
                         if (!articleList.isNullOrEmpty()) {
 
@@ -134,6 +139,8 @@ class FeedViewModel @AssistedInject constructor(
                             itemSize += articleList?.size ?: 0
                         }
 
+                        response.topReplyRows = CommentPage(response.topReplyRows.orEmpty()).visible(::blocked)
+                        response.replyMeRows = CommentPage(response.replyMeRows.orEmpty()).visible(::blocked)
                         if (!response.topReplyRows.isNullOrEmpty()) {
                             response.topReplyRows?.getOrNull(0)?.let { reply ->
                                 topId = reply.id
@@ -159,7 +166,9 @@ class FeedViewModel @AssistedInject constructor(
                                 }
                             }
                         }
+                        feedState = state
                         fetchData()
+                        resolveAnchor(requested)
 
                         if (CookieUtil.recordHistory && !historyFavoriteRepo.checkHistory(id)) {
                             recordHistory(
@@ -174,9 +183,10 @@ class FeedViewModel @AssistedInject constructor(
                         }
                         isFav = historyFavoriteRepo.checkFavorite(id)
                         isBlocked = blackListRepo.checkUid(feedUid)
+                    } else {
+                        feedState = state
+                        isRefreshing = false
                     }
-                    feedState = state
-                    isRefreshing = false
                 }
         }
     }
@@ -202,6 +212,89 @@ class FeedViewModel @AssistedInject constructor(
         } else state
     }
 
+    private var commentJob: Job? = null
+
+    private suspend fun blocked(row: HomeFeedResponse.Data): Boolean =
+        blackListRepo.checkUid(row.fromuid?.takeIf { it.isNotBlank() } ?: row.uid.orEmpty()) ||
+            blackListRepo.checkTopic(row.tags + row.ttitle + row.relationRows?.firstOrNull()?.title)
+
+    private fun stopComments() {
+        commentJob?.cancel()
+        commentJob = null
+        isLoadMore = false
+        isRefreshing = false
+    }
+
+    override fun fetchData() {
+        if (commentJob?.isActive == true || target == null) return
+        commentJob = viewModelScope.launch {
+            try {
+                loadCommentPages(next = { loadCommentPage() }) {
+                    isEnd = true
+                    footerState = FooterState.Error("连续多页没有新评论，点击继续")
+                }
+            } finally {
+                if (isActive) {
+                    isLoadMore = false
+                    isRefreshing = false
+                }
+            }
+        }
+    }
+
+    private suspend fun loadCommentPage(): Boolean {
+        val state = customFetchData().first { it !is LoadingState.Loading }
+        when (state) {
+            LoadingState.Empty -> {
+                isEnd = true
+                if (page == 1) loadingState = state
+                footerState = if (page > 1) FooterState.End else FooterState.Success
+            }
+            is LoadingState.Error -> {
+                isEnd = true
+                if (loadingState is LoadingState.Success) footerState = FooterState.Error(state.errMsg)
+                else loadingState = state
+            }
+            is LoadingState.Success -> {
+                val raw = CommentPage(state.response)
+                val newRows = handleResponse(raw.visible(::blocked))
+                val previous = if (page == 1) emptyList()
+                    else (loadingState as? LoadingState.Success)?.response.orEmpty()
+                val merged = (previous + newRows).distinctBy { it.id }
+                firstItem = raw.first ?: firstItem
+                lastItem = raw.last ?: lastItem
+                page++
+                isEnd = if (usingHotReplies) hotFinished else raw.ended
+                loadingState = LoadingState.Success(merged)
+                footerState = if (isEnd) FooterState.End else FooterState.Success
+                return isEnd || merged.size > previous.size
+            }
+            LoadingState.Loading -> Unit
+        }
+        return true
+    }
+
+    private fun resolveAnchor(requested: FeedTarget) {
+        val rid = requested.replyId ?: return
+        if (meId != null || topId == rid) return
+        anchorJob = viewModelScope.launch {
+            val root = resolveReplyAnchor(requested.feedId, rid) {
+                networkRepo.getReplyDetail(it).first()
+            } ?: return@launch
+            val row = CommentPage(listOf(root)).visible(::blocked).singleOrNull() ?: return@launch
+            val feed = (feedState as? LoadingState.Success)?.response ?: return@launch
+            if (requested != target || !feed.replyMeRows.isNullOrEmpty() || row.id == topId) return@launch
+            val anchor = handleResponse(listOf(row)).firstOrNull() ?: return@launch
+            meId = anchor.id
+            feedState = LoadingState.Success(feed.copy(replyMeRows = listOf(anchor)))
+            if (listType == "lastupdate_desc") {
+                (loadingState as? LoadingState.Success)?.let { current ->
+                    loadingState = LoadingState.Success(current.response.filterNot { it.id == meId })
+                }
+            }
+        }
+    }
+
     override suspend fun customFetchData() = flow {
         val requested = target ?: return@flow
         val feedId = requested.feedId
@@ -220,6 +313,7 @@ class FeedViewModel @AssistedInject constructor(
                 ).first()
             },
             hot = {
+                if (hotFinished && requestPage > 1) return@readCommentPage LoadingState.Empty
                 val hot = networkRepo.getHotReplies(
                     feedId, requestPage, hotFirst.takeIf { requestPage > 1 },
                     hotLast.takeIf { requestPage > 1 }, discussMode
@@ -227,13 +321,20 @@ class FeedViewModel @AssistedInject constructor(
                 if (hot is LoadingState.Success && requested == target &&
                     order == listType && author == fromFeedAuthor) {
                     // Adding recent rows must not alter the server's popular-list cursors.
-                    hotFirst = hot.response.firstOrNull()?.id
-                    hotLast = hot.response.lastOrNull()?.id
+                    val raw = CommentPage(hot.response)
+                    hotFirst = raw.first ?: hotFirst
+                    hotLast = raw.last ?: hotLast
+                    hotFinished = raw.ended
                 }
-                if (requestPage == 1 && (order == "dateline_desc" || author == 1) &&
-                    (hot is LoadingState.Success || hot == LoadingState.Empty) && requested == target) {
+                if (includeRecentReplies(order, author == 1, requestPage, hotFinished || hot == LoadingState.Empty) &&
+                    (hot is LoadingState.Success || hot == LoadingState.Empty) && requested == target &&
+                    order == listType && author == fromFeedAuthor) {
                     val popular = (hot as? LoadingState.Success)?.response.orEmpty()
                     val visible = popular.mapTo(mutableSetOf(topId, meId)) { it.id }
+                    if (requestPage > 1) {
+                        (loadingState as? LoadingState.Success)?.response?.mapTo(visible) { it.id }
+                    }
+                    hotFinished = hotFinished || hot == LoadingState.Empty
                     val recent = recentReplies(feedId, recentIds, visible) { rid ->
                         if (requested != target) LoadingState.Empty
                         else recentCache[rid]?.let { LoadingState.Success(it.copy()) }
@@ -258,6 +359,7 @@ class FeedViewModel @AssistedInject constructor(
     private var isSwitchingOrder = false
 
     fun changeReplyOrder(order: String, authorOnly: Boolean) {
+        stopComments()
         isSwitchingOrder = true
         listType = order
         fromFeedAuthor = if (authorOnly) 1 else 0
@@ -277,7 +379,7 @@ class FeedViewModel @AssistedInject constructor(
             }
         }
 
-        return response.distinctBy { it.entityId }
+        return response.distinctBy { it.id }
             .filterNot {
                 if (listType == "lastupdate_desc")
                     it.id in listOf(topId, meId)
@@ -356,111 +458,135 @@ class FeedViewModel @AssistedInject constructor(
     lateinit var replyName: String
     private var replyPage = 1
     private var replyLastItem: String? = null
-    var isEndReply = false
+    var isEndReply by mutableStateOf(false)
+    private var threadJob: Job? = null
+    private val attemptedReferences = mutableSetOf<String>()
+    var moreReferences by mutableStateOf(false)
+        private set
     private var isLoadMoreReply = false
     var replyLoadingState by mutableStateOf<LoadingState<List<HomeFeedResponse.Data>>>(LoadingState.Loading)
         private set
     var replyFooterState by mutableStateOf<FooterState>(FooterState.Success)
         private set
 
-    private fun getReplyTop(): HomeFeedResponse.Data? {
-        val replyTop =
-            when (frid ?: replyId) {
-                topId ->
-                    (feedState as LoadingState.Success).response.topReplyRows?.getOrNull(0)
+    private var activeThread by mutableStateOf<ReplyThread?>(null)
+    val sheetHasParent: Boolean get() = activeThread?.parent != null
 
-                meId ->
-                    (feedState as LoadingState.Success).response.replyMeRows?.getOrNull(0)
-
-                else ->
-                    (loadingState as? LoadingState.Success)?.response?.find {
-                        it.id == (frid ?: replyId)
-                    }
-            }
-        return if (!frid.isNullOrEmpty())
-            replyTop?.replyRows?.find { it.id == replyId }
-        else replyTop
+    fun openReplyThread(id: String, uid: String, frid: String?) {
+        resetReplyState()
+        activeThread = ReplyThread(id, uid, frid?.takeIf { it.isNotBlank() })
+        fetchTotalReply()
     }
 
-    fun fetchTotalReply() {
-        val requestedId = replyId
-        viewModelScope.launch(Dispatchers.IO) {
-            networkRepo.getReply2Reply(requestedId, replyPage, replyLastItem)
-                .collect { state ->
-                    if (requestedId != replyId) return@collect
-                    when (state) {
-                        LoadingState.Empty -> {
-                            if (replyLoadingState is LoadingState.Success && !isRefreshing)
-                                replyFooterState = FooterState.End
-                            else {
-                                replyLoadingState = getReplyTop()?.let {
-                                    LoadingState.Success(listOf(it))
-                                } ?: state
-                                replyFooterState = FooterState.End
-                            }
-                            isEndReply = true
-                        }
+    private fun getReplyTop(thread: ReplyThread): HomeFeedResponse.Data? {
+        val root = thread.parent ?: thread.id
+        val feed = (feedState as? LoadingState.Success)?.response
+        val parent = feed?.topReplyRows?.firstOrNull { it.id == root }
+            ?: feed?.replyMeRows?.firstOrNull { it.id == root }
+            ?: (loadingState as? LoadingState.Success)?.response?.find { it.id == root }
+        return if (thread.parent == null) parent
+        else parent?.replyRows?.find { it.id == thread.id }?.let {
+            it.copy(message = it.originalReplyMessage ?: it.message)
+        }
+    }
 
-                        is LoadingState.Error -> {
-                            if (replyLoadingState is LoadingState.Success) {
-                                replyFooterState = FooterState.Error(state.errMsg)
-                            } else if (state.status == 1030 && replyPage == 1) {
-                                val parent = getReplyTop()
-                                val preview = parent?.replyRows.orEmpty()
-                                if (parent != null && preview.isNotEmpty()) {
-                                    val replies = preview.map {
-                                        it.copy(
-                                            username = generateName(it, replyUid),
-                                            message = it.originalReplyMessage ?: it.message,
-                                        )
-                                    }
-                                    replyLoadingState = LoadingState.Success(listOf(parent) + replies)
-                                    replyFooterState = FooterState.Error("仅显示已加载的回复，点击重试完整列表")
-                                } else {
-                                    replyLoadingState = state
-                                }
-                            } else {
-                                replyLoadingState = state
-                            }
-                            isEndReply = true
-                        }
-
-                        LoadingState.Loading -> {
-                            if (replyLoadingState is LoadingState.Success)
-                                replyFooterState = FooterState.Loading
-                            else
-                                replyLoadingState = state
-                        }
-
-                        is LoadingState.Success -> {
-                            replyPage++
-                            var response = state.response.filter {
-                                it.entityType == "feed_reply"
-                            }
-                            response = response.map { reply ->
-                                reply.copy(
-                                    username = generateName(reply, replyUid)
-                                )
-                            }
-                            if (replyPage == 2) {
-                                getReplyTop()?.let {
-                                    response = listOf(it) + response
-                                }
-                            }
-                            replyLastItem = response.lastOrNull()?.id
-                            replyLoadingState =
-                                if (isLoadMoreReply && replyPage > 2)
-                                    LoadingState.Success(
-                                        (((replyLoadingState as? LoadingState.Success)?.response
-                                            ?: emptyList()) + response).distinctBy { it.entityId }
-                                    )
-                                else
-                                    LoadingState.Success(response)
-                            replyFooterState = FooterState.Success
-                        }
-                    }
-                    isLoadMoreReply = false
+    private fun fetchTotalReply() {
+        val thread = activeThread ?: return
+        threadJob?.cancel()
+        threadJob = viewModelScope.launch {
+            try {
+                loadCommentPages(next = { loadThreadPage(thread) }) {
+                    isEndReply = true
+                    replyFooterState = FooterState.Error("连续多页没有新回复，点击继续")
                 }
+            } finally {
+                if (thread === activeThread) isLoadMoreReply = false
+            }
+        }
+    }
+
+    private suspend fun loadThreadPage(thread: ReplyThread): Boolean {
+        val state = networkRepo.getReply2Reply(thread.id, replyPage, replyLastItem)
+            .first { it !is LoadingState.Loading }
+        if (thread !== activeThread) return true
+        when (state) {
+            LoadingState.Empty -> {
+                if (replyPage == 1) {
+                    replyLoadingState = getReplyTop(thread)?.let {
+                        LoadingState.Success(listOf(it))
+                    } ?: state
+                }
+                replyFooterState = FooterState.End
+                isEndReply = true
+                moreReferences = false
+            }
+            is LoadingState.Error -> handleThreadError(thread, state)
+            is LoadingState.Success -> {
+                val raw = CommentPage(state.response)
+                val children = raw.visible(::blocked).filterNot { it.id == thread.id }
+                    .map { it.copy(username = generateName(it, thread.uid)) }
+                if (thread !== activeThread) return true
+                val previous = if (replyPage == 1) listOfNotNull(getReplyTop(thread))
+                    else (replyLoadingState as? LoadingState.Success)?.response.orEmpty()
+                val merged = (previous + children).distinctBy { it.id }
+                moreReferences = false
+                replyLastItem = raw.last ?: replyLastItem
+                replyPage++
+                isEndReply = raw.ended
+                replyLoadingState = LoadingState.Success(merged)
+                replyFooterState = if (raw.ended) FooterState.End else FooterState.Success
+                return raw.ended || merged.size > previous.size
+            }
+            LoadingState.Loading -> Unit
+        }
+        return true
+    }
+
+    private suspend fun handleThreadError(thread: ReplyThread, state: LoadingState.Error) {
+        val requestedId = thread.id
+        isEndReply = true
+        if (state.status == 1030 && replyPage == 1 &&
+            replyLoadingState !is LoadingState.Success) {
+            val parent = getReplyTop(thread)
+            var preview = parent?.replyRows.orEmpty()
+            if (parent != null && preview.isEmpty() && thread.parent == null &&
+                (parent.replynum?.toIntOrNull() ?: 0) > 0 && requestedId.isPublicId()) {
+                val feedId = id
+                val detail = networkRepo.getFeedContent(
+                    "/v6/feed/detail?id=$feedId&rid=$requestedId"
+                ).first()
+                if (thread !== activeThread || feedId != id) return
+                if (detail !is LoadingState.Success) {
+                    replyLoadingState = if (detail is LoadingState.Error) detail else state
+                    return
+                }
+                preview = CommentPage(linkedThreadPreview(feedId, requestedId, detail.response))
+                    .visible(::blocked)
+            }
+            val hasReferences = parent != null && thread.parent == null &&
+                threadReferences(parent, preview).isNotEmpty()
+            if (parent != null && (preview.isNotEmpty() || hasReferences)) {
+                val replies = preview.map {
+                    it.copy(
+                        username = generateName(it, thread.uid),
+                        message = it.originalReplyMessage ?: it.message,
+                    )
+                }
+                replyLoadingState = LoadingState.Success(listOf(parent) + replies)
+                if (hasReferences && replies.size < (parent.replynum?.toIntOrNull() ?: Int.MAX_VALUE)) {
+                    appendReferences(thread, parent, replies)
+                } else {
+                    replyFooterState = partialThreadFooter(replies.size)
+                }
+            } else {
+                replyLoadingState = state
+            }
+        } else if (replyLoadingState is LoadingState.Success) {
+            val size = (replyLoadingState as? LoadingState.Success)?.response.orEmpty().size - 1
+            replyFooterState = if (state.status == 1030 && replyPage == 1)
+                partialThreadFooter(size) else FooterState.Error(state.errMsg)
+        } else {
+            replyLoadingState = state
         }
     }
 
@@ -485,26 +611,68 @@ class FeedViewModel @AssistedInject constructor(
             """<a class="feed-link-uname" href="/u/${data.uid}">${data.username}$replyTag</a>回复<a class="feed-link-uname" href="/u/${data.rusername}">${data.rusername}$rReplyTag</a>"""
     }
 
+    private fun partialThreadFooter(count: Int) = FooterState.Error(
+        if (count == 0) "回复暂不可用，点击重试完整列表"
+        else "已加载 ${count} 条回复，点击重试完整列表"
+    )
+
+    private suspend fun appendReferences(thread: ReplyThread, parent: HomeFeedResponse.Data, children: List<HomeFeedResponse.Data>) {
+        val requestedFeed = id
+        val uid = thread.uid
+        moreReferences = false
+        replyFooterState = FooterState.Loading
+        var interrupted = false
+        val added = readThreadReferences(requestedFeed, parent, children, attemptedReferences) { rid ->
+            attemptedReferences.add(rid)
+            val result = kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                networkRepo.getReplyDetail(rid).first()
+            } ?: LoadingState.Empty
+            interrupted = result !is LoadingState.Success && !result.isMissingReply()
+            result
+        }.filterNot { blocked(it) }
+        if (requestedFeed != id || thread !== activeThread) return
+        val current = (replyLoadingState as? LoadingState.Success)?.response ?: return
+        if (current.firstOrNull()?.id != parent.id) return
+        val merged = (current.drop(1) + added.map {
+            it.copy(username = generateName(it, uid))
+        }).distinctBy { it.id }.sortedBy { it.dateline }
+        replyLoadingState = LoadingState.Success(listOf(current.first()) + merged)
+        moreReferences = !interrupted && threadReferences(parent, merged, attemptedReferences).isNotEmpty()
+        replyFooterState = partialThreadFooter(merged.size)
+    }
+
+    fun loadReferences() {
+        val thread = activeThread ?: return
+        if (!moreReferences || threadJob?.isActive == true) return
+        val current = (replyLoadingState as? LoadingState.Success)?.response ?: return
+        val parent = current.firstOrNull() ?: return
+        threadJob = viewModelScope.launch {
+            appendReferences(thread, parent, current.drop(1))
+        }
+    }
+
     fun resetReplyState() {
+        activeThread = null
+        threadJob?.cancel()
+        attemptedReferences.clear()
+        moreReferences = false
         replyPage = 1
         isLoadMoreReply = false
         isEndReply = false
         replyLastItem = null
-        frid = null
         replyLoadingState = LoadingState.Loading
         replyFooterState = FooterState.Success
     }
 
     fun loadMoreReply() {
-        if (!isLoadMoreReply) {
-            isEndReply = false
+        if (activeThread != null && !isLoadMoreReply && threadJob?.isActive != true) {
             isLoadMoreReply = true
-            fetchTotalReply()
             if (replyLoadingState is LoadingState.Success) {
                 replyFooterState = FooterState.Loading
             } else {
                 replyLoadingState = LoadingState.Loading
             }
+            fetchTotalReply()
         }
     }
 
@@ -582,10 +750,6 @@ class FeedViewModel @AssistedInject constructor(
             }
             isFav = !isFav
         }
-    }
-
-    override fun handleLoadMore(response: List<HomeFeedResponse.Data>): List<HomeFeedResponse.Data> {
-        return response.distinctBy { it.entityId }
     }
 
     override fun handleBlockUser(
@@ -823,6 +987,7 @@ class FeedViewModel @AssistedInject constructor(
         page = 1
         isEnd = false
         isLoadMore = false
+        hotFinished = false
         hotFirst = null
         hotLast = null
         firstItem = null
@@ -830,9 +995,17 @@ class FeedViewModel @AssistedInject constructor(
     }
 
     fun resetState() {
+        feedJob?.cancel()
+        anchorJob?.cancel()
+        stopComments()
+        resetReplyState()
+        footerState = FooterState.Success
         feedTypeName = EMPTY_STRING
         feedState = LoadingState.Loading
         loadingState = LoadingState.Loading
     }
 
+    init {
+        fetchFeedData()
+    }
 }

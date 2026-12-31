@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -60,6 +59,7 @@ import com.example.c001apk.compose.util.CookieUtil.xAppDevice
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -71,28 +71,15 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var userPreferencesRepository: UserPreferencesRepository
-    private lateinit var navController: NavHostController
+    // A restored singleTask can receive a link before Compose builds the graph.
+    private val pendingLinks = Channel<String>(Channel.CONFLATED)
     private val viewModel by viewModels<MainViewModel>()
     private val searchViewModel by viewModels<SearchViewModel>()
     private var stableStatusBarInset: Int? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIntent(intent)
-    }
-
-    private fun handleIntent(intent: Intent) {
-        intent.data?.let {
-            navController.onOpenLink(
-                context = this,
-                url = it.toString(),
-                title = null,
-                needConvert = true,
-                onSearch = { keyword ->
-                    searchViewModel.saveHistory(keyword)
-                }
-            )
-        }
+        intent.dataString?.let { pendingLinks.trySend(it) }
     }
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
@@ -105,8 +92,11 @@ class MainActivity : ComponentActivity() {
             userPreferencesRepository.data.first()
         }
 
+        if (savedInstanceState == null) {
+            intent.dataString?.let { pendingLinks.trySend(it) }
+        }
         setContent {
-            navController = rememberNavController()
+            val navController = rememberNavController()
 
             val widthSizeClass = mainLayoutWidthSizeClass(
                 windowWidthSizeClass = calculateWindowSizeClass(this).widthSizeClass,
@@ -189,8 +179,15 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(key1 = navController) {
-                if (savedInstanceState == null) {
-                    handleIntent(intent)
+                navController.currentBackStackEntryFlow.first()
+                for (url in pendingLinks) {
+                    navController.onOpenLink(
+                        context = this@MainActivity,
+                        url = url,
+                        title = null,
+                        needConvert = true,
+                        onSearch = { keyword -> searchViewModel.saveHistory(keyword) },
+                    )
                 }
             }
 

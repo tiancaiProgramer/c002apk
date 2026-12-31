@@ -139,11 +139,7 @@ fun FeedScreen(
 
     fun onShowTotalReply(id: String, uid: String, frid: String?) {
         openBottomSheet = true
-        viewModel.replyId = id
-        viewModel.replyUid = uid
-        viewModel.resetReplyState()
-        viewModel.frid = frid
-        viewModel.fetchTotalReply()
+        viewModel.openReplyThread(id, uid, frid)
     }
 
     fun setReplyType(index: Int) {
@@ -557,7 +553,19 @@ fun FeedScreen(
                             }
                         }
                     }
-                    FooterCard(
+                    if (viewModel.usingHotReplies && replies is LoadingState.Success &&
+                        viewModel.footerState == FooterState.End) {
+                        val featured = if (viewModel.listType == "lastupdate_desc") {
+                            val feed = (viewModel.feedState as? LoadingState.Success)?.response
+                            listOfNotNull(feed?.topReplyRows?.firstOrNull(), feed?.replyMeRows?.firstOrNull())
+                        } else emptyList()
+                        val count = (featured + replies.response).mapNotNull { it.id }.distinct().size
+                        item(key = "partialReplyCount") {
+                            TextButton(onClick = { viewModel.refresh() }, modifier = Modifier.fillMaxWidth()) {
+                                Text("已显示 ${count} 条一级评论，点击重试完整列表")
+                            }
+                        }
+                    } else FooterCard(
                         footerState = viewModel.footerState,
                         loadMore = viewModel::loadMore,
                         isFeed = true
@@ -636,13 +644,9 @@ fun FeedScreen(
                     onBlockUser = { uid, _ ->
                         viewModel.onBlockReplyUser(uid)
                     },
-                    isReply2Reply = !viewModel.frid.isNullOrEmpty(),
+                    isReply2Reply = viewModel.sheetHasParent,
                     onShowTotalReply = { id, uid, frid ->
-                        viewModel.replyId = id
-                        viewModel.replyUid = uid
-                        viewModel.resetReplyState()
-                        viewModel.frid = frid
-                        viewModel.fetchTotalReply()
+                        viewModel.openReplyThread(id, uid, frid)
                     },
                     onReply = { rid, uid, username, _ ->
                         viewModel.isSheet = true
@@ -655,6 +659,13 @@ fun FeedScreen(
                     },
                 )
 
+                if (viewModel.moreReferences) {
+                    item(key = "loadReferences") {
+                        TextButton(onClick = viewModel::loadReferences, modifier = Modifier.fillMaxWidth()) {
+                            Text("继续加载引用回复")
+                        }
+                    }
+                }
                 FooterCard(
                     footerState = viewModel.replyFooterState,
                     loadMore = viewModel::loadMoreReply,

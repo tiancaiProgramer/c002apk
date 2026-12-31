@@ -444,7 +444,7 @@ class NetworkRepo @Inject constructor(
         val result = try {
             val response = block()
             if (!response.message.isNullOrEmpty()) {
-                LoadingState.Error(mapServerMessage(response.message))
+                LoadingState.Error(mapServerMessage(response.message), status = response.status)
             } else if (response.data != null) {
                 LoadingState.Success(response.data)
             } else {

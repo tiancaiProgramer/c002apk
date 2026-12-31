@@ -45,7 +45,7 @@ abstract class BaseViewModel(
 
     abstract suspend fun customFetchData(): Flow<LoadingState<List<HomeFeedResponse.Data>>>
 
-    fun fetchData() {
+    open fun fetchData() {
         viewModelScope.launch(Dispatchers.IO) {
             customFetchData().collect { state ->
                 when (state) {
