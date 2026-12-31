@@ -75,15 +75,15 @@ class UserPreferencesDataSource @Inject constructor(
     }
 
     suspend fun setVersionName(value: String) = withContext(Dispatchers.IO) {
-        userPreferences.updateData { it.copy(versionName = value) }
+        userPreferences.updateData { it.copy(versionName = value, protocolVersionCustomized = true) }
     }
 
     suspend fun setApiVersion(value: String) = withContext(Dispatchers.IO) {
-        userPreferences.updateData { it.copy(apiVersion = value) }
+        userPreferences.updateData { it.copy(apiVersion = value, protocolVersionCustomized = true) }
     }
 
     suspend fun setVersionCode(value: String) = withContext(Dispatchers.IO) {
-        userPreferences.updateData { it.copy(versionCode = value) }
+        userPreferences.updateData { it.copy(versionCode = value, protocolVersionCustomized = true) }
     }
 
     suspend fun setManufacturer(value: String) = withContext(Dispatchers.IO) {

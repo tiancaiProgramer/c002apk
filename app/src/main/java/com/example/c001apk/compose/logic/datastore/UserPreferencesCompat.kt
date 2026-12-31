@@ -58,6 +58,7 @@ data class UserPreferencesCompat(
     val hapticStrength: HapticStrength,
     val customHaptics: Boolean,
     val reverseHapticEffects: Boolean,
+    val protocolVersionCustomized: Boolean = false,
 ) {
     constructor(original: UserPreferences) : this(
         themeMode = original.themeMode,
@@ -105,6 +106,7 @@ data class UserPreferencesCompat(
         hapticStrength = HapticStrength.fromProtoValue(original.hapticStrength),
         customHaptics = original.customHaptics,
         reverseHapticEffects = original.reverseHapticEffects,
+        protocolVersionCustomized = original.protocolVersionCustomized,
     )
 
     @Composable
@@ -160,6 +162,7 @@ data class UserPreferencesCompat(
         .setHapticStrength(hapticStrength.protoValue)
         .setCustomHaptics(customHaptics)
         .setReverseHapticEffects(reverseHapticEffects)
+        .setProtocolVersionCustomized(protocolVersionCustomized)
         .build()
 
     companion object {
@@ -209,6 +212,7 @@ data class UserPreferencesCompat(
             hapticStrength = HapticStrength.Medium,
             customHaptics = false,
             reverseHapticEffects = false,
+            protocolVersionCustomized = false,
         )
     }
 }

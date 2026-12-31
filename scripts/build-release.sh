@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bash gradlew :app:assembleRelease -PreleaseVersionName="${RELEASE_VERSION_NAME:-0.1.8}" -PreleaseVersionCode="${RELEASE_VERSION_CODE:-284}" "$@"
+bash gradlew :app:assembleRelease -PreleaseVersionName="${RELEASE_VERSION_NAME:-0.1.9}" -PreleaseVersionCode="${RELEASE_VERSION_CODE:-293}" "$@"
 python3 - <<'PYBUILD'
 import json, pathlib, shutil, hashlib
 folder = pathlib.Path('app/build/outputs/apk/release')

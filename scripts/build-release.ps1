@@ -1,6 +1,6 @@
 param(
-    [string]$VersionName = '0.1.8',
-    [int]$VersionCode = 284,
+    [string]$VersionName = '0.1.9',
+    [int]$VersionCode = 293,
     [string]$TestApplicationId = ''
 )
 

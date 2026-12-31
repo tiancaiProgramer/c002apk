@@ -13,7 +13,7 @@ class UserPreferencesSerializer @Inject constructor() : Serializer<UserPreferenc
 
     override suspend fun readFrom(input: InputStream) =
         try {
-            UserPreferences.parseFrom(input).let(::UserPreferencesCompat)
+            UserPreferences.parseFrom(input).let(::UserPreferencesCompat).upgradeDefaultProtocol()
         } catch (e: InvalidProtocolBufferException) {
             throw CorruptionException("cannot read proto", e)
         }

@@ -17,11 +17,11 @@ class CommentApiCompatTest {
         for (host in listOf("api.coolapk.com", "api2.coolapk.com")) {
             val original = request("https://$host/v6/feed/replyList?id=42&feedType=feed_reply&page=2&lastItem=99")
             val updated = CommentApiCompat.applyTo(original)
-            assertEquals("16.6.4", updated.header("X-App-Version"))
-            assertEquals("2609291", updated.header("X-App-Code"))
-            assertEquals("2609291", updated.header("X-App-Supported"))
+            assertEquals("16.7.5", updated.header("X-App-Version"))
+            assertEquals("2612081", updated.header("X-App-Code"))
+            assertEquals("2612081", updated.header("X-App-Supported"))
             assertEquals("16", updated.header("X-Api-Version"))
-            assertEquals("Dalvik/test +CoolMarket/16.6.4-2609291-universal", updated.header("User-Agent"))
+            assertEquals("Dalvik/test +CoolMarket/16.7.5-2612081-universal", updated.header("User-Agent"))
             assertEquals(original.url, updated.url)
             for (name in listOf("X-App-Token", "X-App-Device", "Cookie")) {
                 assertEquals(original.header(name), updated.header(name))
@@ -43,7 +43,7 @@ class CommentApiCompatTest {
     }
 
     @Test fun currentAndNewerProfilesAreNeverDowngraded() {
-        for (code in listOf("2609291", "2701011")) {
+        for (code in listOf("2612081", "2701011")) {
             val original = request("https://api.coolapk.com/v6/feed/replyList?id=42")
                 .newBuilder().header("X-App-Code", code).header("X-Api-Version", "17").build()
             assertSame(original, CommentApiCompat.applyTo(original))

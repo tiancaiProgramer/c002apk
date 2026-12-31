@@ -49,6 +49,7 @@ message UserPreferences {
   int32 hapticStrength = 43;
   bool customHaptics = 44;
   bool reverseHapticEffects = 45;
+  bool protocolVersionCustomized = 67;
 }
 
 enum ThemeType{

@@ -55,4 +55,9 @@ object TokenDeviceUtils {
         return "v2${bcryptResult.replaceRange(0, 3, "$2y").getBase64()}"
     }
 
+    fun String.getTokenV3(): String = getTokenV3(CookieUtil.versionCode)
+
+    fun String.getTokenV3(appCode: String): String =
+        TokenV3.create(this, appCode.toInt())
+
 }
