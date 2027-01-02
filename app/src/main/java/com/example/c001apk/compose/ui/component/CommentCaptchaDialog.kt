@@ -91,7 +91,7 @@ fun CommentCaptchaDialog() {
     Dialog(onDismissRequest = { CommentCaptcha.complete(active, null) }) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                Text("完成验证以查看评论", style = MaterialTheme.typography.titleLarge)
+                Text("完成验证后继续查看", style = MaterialTheme.typography.titleLarge)
                 Text("酷安要求本次访问进行人机验证，完成后将自动重试。", Modifier.padding(vertical = 12.dp))
                 AndroidView(factory = { webView }, modifier = Modifier.fillMaxWidth().height(380.dp))
                 TextButton(onClick = { CommentCaptcha.complete(active, null) }) { Text("取消") }

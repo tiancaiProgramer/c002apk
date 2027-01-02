@@ -405,6 +405,15 @@ data class HomeFeedResponse(
         val messageTitle: String? = null,
         val entityId: String? = null,
         val feedType: String? = null,
+        val feedTypeName: String? = null,
+        val tags: String? = null,
+        val ttitle: String? = null,
+        val relationRows: ArrayList<RelationRows>? = null,
+        val replynum: String? = null,
+        val commentnum: String? = null,
+        val likenum: String? = null,
+        val forwardnum: String? = null,
+        val favnum: String? = null,
         @SerializedName("ershou_info")
         val secondHandInfo: SecondHandInfo? = null,
     ) : Parcelable

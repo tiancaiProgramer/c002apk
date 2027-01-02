@@ -1,5 +1,7 @@
 package com.example.c001apk.compose.ui.home.feed
 
+import com.example.c001apk.compose.constant.Constants.COOL_PIC_HOME
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
@@ -60,7 +62,7 @@ fun HomeFeedScreen(
                 dataListUrl = when (type) {
                     TabType.FOLLOW -> dataListUrl ?: EMPTY_STRING
                     TabType.HOT -> "/page?url=V9_HOME_TAB_RANKING"
-                    TabType.COOLPIC -> "/page?url=V11_FIND_COOLPIC"
+                    TabType.COOLPIC -> COOL_PIC_HOME
                     else -> EMPTY_STRING
                 },
                 dataListTitle = when (type) {

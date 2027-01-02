@@ -6,6 +6,7 @@ import com.example.c001apk.compose.util.CookieUtil.isDarkMode
  * Created by bggRGjQaUbCoE on 2024/6/3
  */
 object Constants {
+    const val COOL_PIC_HOME = "/page?url=V11_FIND_COOLPIC"
     const val REQUEST_WITH = "XMLHttpRequest"
     const val LOCALE = "zh-CN"
     const val APP_ID = "com.coolapk.market"

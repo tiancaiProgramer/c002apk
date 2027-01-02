@@ -10,5 +10,7 @@ data class FeedContentResponse(
     val message: String?,
     val messageStatus: String?,
     val data: HomeFeedResponse.Data?,
+    @kotlinx.parcelize.IgnoredOnParcel
+    val messageExtra: com.google.gson.JsonElement? = null,
 ) : Parcelable
 

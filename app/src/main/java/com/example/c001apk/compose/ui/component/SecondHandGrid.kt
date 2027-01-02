@@ -15,7 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.c001apk.compose.logic.model.HomeFeedResponse
-import com.example.c001apk.compose.logic.model.secondHandFeedRows
+import com.example.c001apk.compose.logic.model.expandFeedColumns
 import com.example.c001apk.compose.logic.state.FooterState
 import com.example.c001apk.compose.logic.state.LoadingState
 import com.example.c001apk.compose.ui.base.BaseViewModel
@@ -36,7 +36,7 @@ fun SecondHandGrid(
     val gridState = rememberLazyStaggeredGridState()
     val response: List<HomeFeedResponse.Data> =
         (viewModel.loadingState as? LoadingState.Success)?.response.orEmpty()
-    val data = remember(response) { response.secondHandFeedRows() }
+    val data = remember(response) { response.expandFeedColumns() }
     LaunchedEffect(refreshState) {
         if (refreshState == true) gridState.scrollToItem(0)
     }

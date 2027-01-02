@@ -2,6 +2,7 @@ package com.example.c001apk.compose.util
 
 import com.example.c001apk.compose.logic.model.CommentCaptchaChallenge
 import com.example.c001apk.compose.logic.model.HomeFeedResponse
+import com.example.c001apk.compose.logic.model.FeedContentResponse
 import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -30,6 +31,8 @@ class CommentCaptchaTest {
             val response = Gson().fromJson("""{"code":403,"messageStatus":"err_request_captcha_v2","messageExtra":$value}""", HomeFeedResponse::class.java)
             assertEquals(403, response.status)
             assertEquals(challenge.captchaId, CommentCaptchaChallenge.from(response)?.captchaId)
+            val detail = Gson().fromJson("""{"messageStatus":"err_request_captcha_v2","messageExtra":$value}""", FeedContentResponse::class.java)
+            assertEquals(challenge.captchaId, CommentCaptchaChallenge.from(detail)?.captchaId)
         }
         for (value in listOf(extra.replace("NEC", "other"), extra.replace("\"captchaField\":\"\"", "\"captchaField\":\"_v2_post_token\""), "\"invalid-json\"")) {
             val response = Gson().fromJson("""{"messageStatus":"err_request_captcha_v2","messageExtra":$value}""", HomeFeedResponse::class.java)
@@ -51,6 +54,19 @@ class CommentCaptchaTest {
         verification.join()
         val original = request()
         val updated = CommentCaptcha.applyTo(original)
+        val detail = request("https://api.coolapk.com/v6/feed/detail?id=42&rid=5")
+        val retried = CommentCaptcha.applyTo(detail)
+        assertEquals(detail.url, retried.url)
+        assertEquals(updated.header("Cookie"), retried.header("Cookie"))
+        val home = request("https://api2.coolapk.com/v6/page/dataList?url=%2Fpage%3Furl%3DV11_FIND_COOLPIC&page=1")
+        val pictures = request("https://api.coolapk.com/v6/picture/list?tag=&type=recommend&page=2")
+        for (read in listOf(home, pictures)) {
+            val verified = CommentCaptcha.applyTo(read)
+            assertEquals(read.url, verified.url)
+            assertEquals(updated.header("Cookie"), verified.header("Cookie"))
+        }
+        val unrelatedPage = request("https://api2.coolapk.com/v6/page/dataList?url=V9_HOME_TAB_RANKING")
+        assertSame(unrelatedPage, CommentCaptcha.applyTo(unrelatedPage))
         assertEquals(original.url, updated.url)
         assertEquals("test-session=unchanged; validate=NEC%3A12345678%3Ahuman-result", updated.header("Cookie"))
         assertTrue(CommentCaptcha.applyTo(request("https://api2.coolapk.com/v6/feed/replyList?id=42")).header("Cookie")!!.contains("validate="))

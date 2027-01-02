@@ -21,7 +21,7 @@
 
 ## 当前状态与使用
 
-最新正式版 [0.1.9](https://github.com/tiancaiProgramer/c002apk/releases/tag/v0.1.9)（versionCode 293）修复部分动态评论加载不全、楼中楼翻页和评论链接定位问题。沿用原包名与签名，可从 0.1.8 或 0.1.9-rc.8 覆盖升级。详见[发布说明](docs/RELEASE_0.1.9.md)。
+最新正式版 [0.1.10](https://github.com/tiancaiProgramer/c002apk/releases/tag/v0.1.10)（versionCode 294）修复酷图首页只显示分类的问题，恢复帖子列表，完善翻页和人机验证。沿用原包名与签名，可从 0.1.9 直接覆盖升级。详见[发布说明](docs/RELEASE_0.1.10.md)。
 
 ### 图文混排编辑器
 

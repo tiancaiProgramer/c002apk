@@ -10,9 +10,11 @@ class CommentCaptchaChallenge(val captchaId: String) {
     }
 
     companion object {
-        fun from(response: HomeFeedResponse): CommentCaptchaChallenge? = runCatching {
-            if (response.messageStatus != "err_request_captcha_v2") return null
-            val raw = response.messageExtra ?: return null
+        fun from(response: HomeFeedResponse) = parse(response.messageStatus, response.messageExtra)
+        fun from(response: FeedContentResponse) = parse(response.messageStatus, response.messageExtra)
+
+        private fun parse(status: String?, raw: com.google.gson.JsonElement?): CommentCaptchaChallenge? = runCatching {
+            if (status != "err_request_captcha_v2" || raw == null) return null
             val extra = (if (raw.isJsonPrimitive && raw.asJsonPrimitive.isString)
                 JsonParser.parseString(raw.asString) else raw).asJsonObject
             if (extra["captchaType"]?.asString != "NEC" || extra["captchaField"]?.asString != "") return null

@@ -112,7 +112,7 @@ class FeedViewModel @AssistedInject constructor(
                 isRefreshing = false
                 return@launch
             }
-            networkRepo.getFeedContent("/v6/feed/detail?id=${requested.route}")
+            networkRepo.getFeedDetail("/v6/feed/detail?id=${requested.route}")
                 .collect { state ->
                     if (requested != target) return@collect
                     if (state is LoadingState.Success) {
@@ -552,7 +552,7 @@ class FeedViewModel @AssistedInject constructor(
             if (parent != null && preview.isEmpty() && thread.parent == null &&
                 (parent.replynum?.toIntOrNull() ?: 0) > 0 && requestedId.isPublicId()) {
                 val feedId = id
-                val detail = networkRepo.getFeedContent(
+                val detail = networkRepo.getFeedDetail(
                     "/v6/feed/detail?id=$feedId&rid=$requestedId"
                 ).first()
                 if (thread !== activeThread || feedId != id) return

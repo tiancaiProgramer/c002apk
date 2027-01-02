@@ -8,6 +8,7 @@ import com.example.c001apk.compose.di.Api2Service
 import com.example.c001apk.compose.logic.model.FeedContentResponse
 import com.example.c001apk.compose.logic.model.HomeFeedResponse
 import com.example.c001apk.compose.logic.model.CommentCaptchaChallenge
+import com.example.c001apk.compose.constant.Constants.COOL_PIC_HOME
 import com.example.c001apk.compose.util.CommentCaptcha
 import com.example.c001apk.compose.logic.model.ProductConfigData
 import com.example.c001apk.compose.logic.network.ApiService
@@ -56,6 +57,16 @@ class NetworkRepo @Inject constructor(
 
     suspend fun getFeedContent(url: String) = flowData {
         apiService.getFeedContent(url).await()
+    }
+
+    // Only foreground feed screens host the verification dialog.
+    suspend fun getFeedDetail(url: String) = flowData {
+        val attempt = CommentCaptcha.captureAttempt()
+        val response = apiService.getFeedContent(url).await()
+        val challenge = CommentCaptchaChallenge.from(response)
+        if (challenge != null && CommentCaptcha.verify(challenge, attempt)) {
+            apiService.getFeedContent(url).await()
+        } else response
     }
 
     fun getReplyDetail(id: String) = flowData { apiService.getReplyDetail(id).await() }
@@ -196,7 +207,7 @@ class NetworkRepo @Inject constructor(
 
     suspend fun getDataList(
         url: String, title: String, subTitle: String?, lastItem: String?, page: Int
-    ) = flowList {
+    ) = flowList(verifyCaptcha = url == COOL_PIC_HOME) {
         api2Service.getDataList(url, title, subTitle, lastItem, page).await()
     }
 
@@ -222,7 +233,7 @@ class NetworkRepo @Inject constructor(
         }
 
     suspend fun getCoolPic(tag: String, type: String, page: Int, lastItem: String?) =
-        flowList {
+        flowList(verifyCaptcha = true) {
             apiService.getCoolPic(tag, type, page, lastItem).await()
         }
 
@@ -395,7 +406,7 @@ class NetworkRepo @Inject constructor(
             if (response.messageStatus == "err_request_captcha_v2") {
                 LoadingState.Error("当前访问需要人机验证，验证未完成或未通过，请点击重试")
             } else if (verifyCaptcha && response.status == 1030 && response.data.isNullOrEmpty()) {
-                LoadingState.Error("评论列表暂不可用（1030），点击重试", status = response.status)
+                LoadingState.Error("列表暂不可用（1030），点击重试", status = response.status)
             } else if (!response.message.isNullOrEmpty()) {
                 LoadingState.Error(mapServerMessage(response.message))
             } else if (!response.data.isNullOrEmpty()) {
@@ -443,13 +454,17 @@ class NetworkRepo @Inject constructor(
     private fun flowData(block: suspend () -> FeedContentResponse) = flow {
         val result = try {
             val response = block()
-            if (!response.message.isNullOrEmpty()) {
+            if (response.messageStatus == "err_request_captcha_v2") {
+                LoadingState.Error("人机验证未完成或未通过，点击重试", status = response.status)
+            } else if (!response.message.isNullOrEmpty()) {
                 LoadingState.Error(mapServerMessage(response.message), status = response.status)
             } else if (response.data != null) {
                 LoadingState.Success(response.data)
             } else {
                 LoadingState.Error(LOADING_FAILED)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             LoadingState.Error(mapErrorMessage(e))
         }

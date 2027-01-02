@@ -4,6 +4,10 @@ import com.example.c001apk.compose.logic.model.HomeFeedResponse
 import com.example.c001apk.compose.logic.network.ApiService
 import com.example.c001apk.compose.logic.state.LoadingState
 import com.example.c001apk.compose.ui.feed.readCommentPage
+import com.example.c001apk.compose.constant.Constants.COOL_PIC_HOME
+import com.example.c001apk.compose.util.CommentCaptcha
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
@@ -41,6 +45,33 @@ class CommentListContractTest {
 
     private suspend fun NetworkRepo.main(page: Int, first: String?, last: String?) =
         getFeedContentReply("42", "dateline_desc", page, first, last, 1, "feed", 0, 0).first()
+
+    @Test fun coolPicVerificationRetriesSamePageOnceAndRespectsCancellation() = runBlocking {
+        val challenge = """{"messageStatus":"err_request_captcha_v2","messageExtra":{
+            "captchaId":"1234567890abcdef","captchaType":"NEC","captchaField":""}}"""
+        for (home in listOf(true, false)) {
+            val urls = mutableListOf<HttpUrl>()
+            val api = repo { url ->
+                urls.add(url)
+                if (urls.size == 2) """{"data":[{"entityType":"feed","id":"7"}]}""" else challenge
+            }
+            suspend fun read() = if (home)
+                api.getDataList(COOL_PIC_HOME, "酷图", null, "6", 2).first()
+            else api.getCoolPic("风景", "recommend", 2, "6").first()
+            withTimeout(5000) {
+                val first = async { read() }
+                val prompt = CommentCaptcha.challenge.first { it != null }!!
+                CommentCaptcha.complete(prompt, "mock-result")
+                assertTrue(first.await() is LoadingState.Success)
+                assertEquals(2, urls.size)
+                assertEquals(urls.first(), urls.last())
+                val next = async { read() }
+                CommentCaptcha.complete(CommentCaptcha.challenge.first { it != null }!!, null)
+                assertTrue(next.await() is LoadingState.Error)
+                assertEquals(3, urls.size)
+            }
+        }
+    }
 
     @Test fun fullPagesDoNotFallBackOrTruncateAt36() = runBlocking {
         val calls = mutableListOf<HttpUrl>()

@@ -1,6 +1,7 @@
 package com.example.c001apk.compose.util
 
 import com.example.c001apk.compose.logic.model.CommentCaptchaChallenge
+import com.example.c001apk.compose.constant.Constants.COOL_PIC_HOME
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,8 +65,12 @@ object CommentCaptcha {
 
     fun applyTo(request: Request): Request {
         if (request.method != "GET" || request.url.scheme != "https" ||
-            request.url.host !in setOf("api.coolapk.com", "api2.coolapk.com") ||
-            request.url.encodedPath != "/v6/feed/replyList") return request
+            request.url.host !in setOf("api.coolapk.com", "api2.coolapk.com")) return request
+        when (request.url.encodedPath) {
+            "/v6/feed/replyList", "/v6/feed/detail", "/v6/picture/list" -> Unit
+            "/v6/page/dataList" -> if (request.url.queryParameter("url") != COOL_PIC_HOME) return request
+            else -> return request
+        }
         val value = usableProof() ?: return request
         val cookie = request.header("Cookie").orEmpty()
         return request.newBuilder().header("Cookie", (if (cookie.isBlank()) "" else "$cookie; ") + "validate=${value.cookie}").build()

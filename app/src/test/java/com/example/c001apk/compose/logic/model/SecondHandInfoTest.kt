@@ -47,7 +47,7 @@ class SecondHandInfoTest {
                 "picArr":["https://example.com/cover.jpg"],
                 "ershou_info":{"product_price":"1900", "link_source":"闲鱼"}}]
         }""", HomeFeedResponse.Data::class.java)
-        val feed = listOf(card).secondHandFeedRows().single()
+        val feed = listOf(card).expandFeedColumns().single()
         assertEquals("77", feed.id)
         assertEquals(123456L, feed.dateline)
         assertEquals(listOf("https://example.com/cover.jpg"), feed.picArr)
